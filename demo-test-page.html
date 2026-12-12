@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VectorCloud Console — Демо-страница для Yabl1ch Masker</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0D1117;
+      --panel: #141B24;
+      --panel-2: #1A2330;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+      --accent: #38BDF8;
+      --green: #4ADE80;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      height: 56px;
+      padding: 0 28px;
+      background: rgba(20, 27, 36, 0.92);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0EA5E9, #2563EB);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+    }
+
+    .nav-pills {
+      display: flex;
+      gap: 18px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .nav-pills span.active {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px 5px 6px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+
+    .avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #334155;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 11px;
+      color: #E2E8F0;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 22px 28px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .page-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .page-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .page-sub {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 2px;
+    }
+
+    .env-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(74, 222, 128, 0.12);
+      border: 1px solid rgba(74, 222, 128, 0.35);
+      color: #86EFAC;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .kpi-val {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-meta {
+      margin-top: 5px;
+      font-size: 12px;
+      color: #4ADE80;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 0.95fr;
+      gap: 16px;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card-tag {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--panel-2);
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .secret-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .secret-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .secret-name {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .secret-code {
+      font-family: 'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace;
+      font-size: 12.5px;
+      color: #E2E8F0;
+      word-break: break-all;
+    }
+
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .kv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      gap: 12px;
+    }
+
+    .kv-key {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .kv-val {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 12.5px;
+      color: var(--text);
+      font-weight: 500;
+      text-align: right;
+    }
+
+    .note-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      font-size: 12.5px;
+      color: #CBD5E1;
+    }
+
+    .note-box strong {
+      color: #F8FAFC;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+          <polyline points="2 17 12 22 22 17"/>
+          <polyline points="2 12 12 17 22 12"/>
+        </svg>
+      </div>
+      <span>VectorCloud Console</span>
+    </div>
+
+    <nav class="nav-pills" aria-label="Разделы кабинета">
+      <span>Обзор</span>
+      <span class="active">Биллинг и API</span>
+      <span>Клиенты CRM</span>
+      <span>Логи сервера</span>
+    </nav>
+
+    <div class="user-chip" id="clientHeaderChip">
+      <span class="avatar">АМ</span>
+      <span>Алексей Морозов · ООО «Вектор Плюс»</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Кабинет интеграций и расчётов</h1>
+        <p class="page-sub">Аккаунт организации ООО «Вектор Плюс» · Отчёт от 2026-12-11 · Сборка v2.4.1.0</p>
+      </div>
+      <span class="env-badge">PROD · 185.42.104.19</span>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Текущий баланс счёта</div>
+        <div class="kpi-val">482 950 ₽</div>
+        <div class="kpi-meta">+64 200 ₽ за последние 7 дней</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Оборот по эквайрингу</div>
+        <div class="kpi-val">$14,820.00</div>
+        <div class="kpi-meta">42 активные подписки · 99.8% аптайм</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Ожидает выплаты</div>
+        <div class="kpi-val">128 400 руб.</div>
+        <div class="kpi-meta">Заказ #81234567890 · Готово к отправке</div>
+      </div>
+    </section>
+
+    <section class="main-grid">
+      <div class="card">
+        <div class="card-title">
+          <span>Ключи API и вебхуки</span>
+          <span class="card-tag">.env / production</span>
+        </div>
+
+        <div class="secret-list">
+          <div class="secret-item">
+            <div class="secret-name">
+              <span>OPENAI_API_KEY</span>
+              <span>Активен</span>
+            </div>
+            <div class="secret-code">sk-proj-9kLmN2pQrStUvWxYz0123456789AbCdEfGhIj</div>
+          </div>
+
+          <div class="secret-item">
+            <div class="secret-name">
+              <span>GITHUB_DEPLOY_TOKEN</span>
+              <span>repo, workflow</span>
+            </div>
+            <div class="secret-code">ghp_8aBcDeFgHiJkLmNoPqRsTuVwXyZ1234567890</div>
+          </div>
+
+          <div class="secret-item">
+            <div class="secret-name">
+              <span>TELEGRAM_BOT_TOKEN</span>
+              <span>@vector_alerts_bot</span>
+            </div>
+            <div class="secret-code">7184920311:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw</div>
+          </div>
+
+          <div class="secret-item">
+            <div class="secret-name">
+              <span>AWS_ACCESS_KEY_ID</span>
+              <span>eu-central-1</span>
+            </div>
+            <div class="secret-code">AKIAIOSFODNN7EXAMPLE</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Карточка клиента и реквизиты</span>
+          <span class="card-tag">CRM #408</span>
+        </div>
+
+        <div class="kv-list">
+          <div class="kv-row">
+            <span class="kv-key">Контактное лицо</span>
+            <span class="kv-val">Алексей Морозов</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Рабочая почта</span>
+            <span class="kv-val">a.morozov@vector-plus.ru</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Телефон менеджера</span>
+            <span class="kv-val">+7 (916) 482-19-30</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Корпоративная карта</span>
+            <span class="kv-val">4532 0151 1283 0366</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">IP-адрес базы данных</span>
+            <span class="kv-val">185.42.104.19</span>
+          </div>
+        </div>
+
+        <div class="note-box" id="manualDemoBlock">
+          <strong>Внутренняя заметка по сделке:</strong> согласована закрытая скидка 18% для ООО «Вектор Плюс» при продлении контракта до конца квартала.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Optional preview harness when opened with ?mask=1 (loads the real extension detector & content engine)
+    (function setupPreviewQueryMode() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('mask') !== '1') {
+        return;
+      }
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'src/content.css';
+      document.head.appendChild(css);
+
+      const s1 = document.createElement('script');
+      s1.src = 'src/detectors.js';
+      s1.onload = () => {
+        const s2 = document.createElement('script');
+        s2.src = 'src/content.js';
+        s2.onload = async () => {
+          const api = window.__Yabl1chMaskerAPI;
+          if (!api) return;
+          await api.applyConfig({
+            enabled: true,
+            secrets: true,
+            pii: true,
+            finance: params.get('finance') !== '0',
+            customWords: ['ООО «Вектор Плюс»', 'Алексей Морозов'],
+            blurPx: 8,
+          });
+          if (params.get('manual') === '1') {
+            const note = document.getElementById('manualDemoBlock');
+            if (note) {
+              note.classList.add('ym-blur-manual');
+            }
+          }
+          if (params.get('hover') === '1') {
+            const note = document.getElementById('manualDemoBlock');
+            if (note) {
+              note.classList.add('ym-pipette-hover');
+            }
+          }
+          window.__YM_READY_STATE__ = api.getPublicState();
+          document.documentElement.setAttribute('data-ym-ready', '1');
+        };
+        document.body.appendChild(s2);
+      };
+      document.body.appendChild(s1);
+    })();
+  </script>
+</body>
+</html>

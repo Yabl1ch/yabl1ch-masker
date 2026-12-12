@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Yabl1ch Masker",
+  "version": "1.0.0",
+  "description": "Локальный режим приватности для скриншотов и записей экрана: авто-маскировка API-ключей, контактов, карт, финансов и пипетка Click-to-Blur.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Yabl1ch Masker",
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting",
+    "downloads"
+  ],
+  "commands": {
+    "toggle-pipette": {
+      "suggested_key": {
+        "default": "Alt+Shift+B",
+        "mac": "Alt+Shift+B"
+      },
+      "description": "Включить или выключить режим пипетки (Click-to-Blur)"
+    }
+  }
+}

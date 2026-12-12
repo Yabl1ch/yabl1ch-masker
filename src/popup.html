@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yabl1ch Masker</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="ym-canvas">
+  <main class="ym-shell">
+    <!-- Header Bento Card -->
+    <header class="ym-card ym-header ym-stagger" style="--stagger: 0">
+      <div class="ym-brand">
+        <div class="ym-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+            <path d="M8.5 11.8c1.1-1.3 2.2-1.9 3.5-1.9s2.4.6 3.5 1.9c-1.1 1.3-2.2 1.9-3.5 1.9s-2.4-.6-3.5-1.9Z"/>
+            <path d="m8.2 15.6 7.6-7.6"/>
+          </svg>
+        </div>
+        <div class="ym-brand-text">
+          <div class="ym-title-row">
+            <h1 class="ym-title">Yabl1ch Masker</h1>
+            <span class="ym-version">v1.0</span>
+          </div>
+          <p class="ym-subtitle">Локальный режим приватности</p>
+        </div>
+      </div>
+
+      <div class="ym-total-pill" id="totalBadge" aria-live="polite" title="Всего скрытых элементов на странице">
+        <span class="ym-status-dot" id="statusDot"></span>
+        <span>Скрыто: <strong id="totalCount">0</strong></span>
+      </div>
+    </header>
+
+    <!-- Restricted Page Notice (hidden by default) -->
+    <section class="ym-notice" id="pageNotice" hidden role="alert">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M12 8v4"/>
+        <path d="M12 16h.01"/>
+      </svg>
+      <span id="pageNoticeText">На служебных страницах браузера маскировка недоступна.</span>
+    </section>
+
+    <!-- Quick Action Tiles (Bento 2-col) -->
+    <section class="ym-quick-grid ym-stagger" style="--stagger: 1" aria-label="Быстрые режимы">
+      <button type="button" class="ym-tile" id="btnPipette" aria-pressed="false">
+        <span class="ym-tile-top">
+          <span class="ym-tile-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m2 22 1-1h3l9-9"/>
+              <path d="M3 21v-3l9-9"/>
+              <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>
+            </svg>
+          </span>
+          <span class="ym-counter" id="countManual">0</span>
+        </span>
+        <span class="ym-tile-label">Пипетка</span>
+        <span class="ym-tile-meta">Alt+Shift+B · клик по блоку</span>
+      </button>
+
+      <button type="button" class="ym-tile" id="btnFinance" aria-pressed="false">
+        <span class="ym-tile-top">
+          <span class="ym-tile-icon" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="20" height="14" x="2" y="5" rx="2"/>
+              <line x1="2" x2="22" y1="10" y2="10"/>
+              <path d="M7 15h4"/>
+            </svg>
+          </span>
+          <span class="ym-counter" id="countFinance">0</span>
+        </span>
+        <span class="ym-tile-label">Скрыть финансы</span>
+        <span class="ym-tile-meta">Суммы в ₽, $, €, руб.</span>
+      </button>
+    </section>
+
+    <!-- Auto-Detection Rules Card -->
+    <section class="ym-card ym-rules-card ym-stagger" style="--stagger: 2" aria-label="Автоматическое скрытие">
+      <div class="ym-section-head">
+        <span class="ym-eyebrow">01 / АВТОМАСКИРОВКА</span>
+        <span class="ym-pill-tag" id="autoStateTag">АКТИВНА</span>
+      </div>
+
+      <label class="ym-toggle-row" for="toggleSecrets">
+        <div class="ym-toggle-info">
+          <span class="ym-row-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="7.5" cy="15.5" r="5.5"/>
+              <path d="m21 2-9.6 9.6"/>
+              <path d="m15.5 7.5 3 3L22 7l-3-3"/>
+            </svg>
+          </span>
+          <div>
+            <div class="ym-row-title">API-ключи и токены</div>
+            <div class="ym-row-desc">OpenAI, GitHub, JWT, AWS, TG, Stripe</div>
+          </div>
+        </div>
+        <div class="ym-toggle-right">
+          <span class="ym-counter" id="countSecrets">0</span>
+          <span class="ym-switch">
+            <input type="checkbox" id="toggleSecrets" checked>
+            <span class="ym-switch-track"></span>
+          </span>
+        </div>
+      </label>
+
+      <div class="ym-divider"></div>
+
+      <label class="ym-toggle-row" for="togglePii">
+        <div class="ym-toggle-info">
+          <span class="ym-row-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </span>
+          <div>
+            <div class="ym-row-title">Личные данные</div>
+            <div class="ym-row-desc">Email, телефоны RU, карты (Luhn), IPv4</div>
+          </div>
+        </div>
+        <div class="ym-toggle-right">
+          <span class="ym-counter" id="countPii">0</span>
+          <span class="ym-switch">
+            <input type="checkbox" id="togglePii" checked>
+            <span class="ym-switch-track"></span>
+          </span>
+        </div>
+      </label>
+
+      <div class="ym-divider"></div>
+
+      <div class="ym-slider-row">
+        <div class="ym-slider-head">
+          <label for="blurRange" class="ym-slider-label">Сила размытия</label>
+          <span class="ym-slider-value" id="blurValue">8 px</span>
+        </div>
+        <input type="range" id="blurRange" class="ym-range" min="4" max="16" step="1" value="8">
+      </div>
+    </section>
+
+    <!-- Custom Stop-Words Card -->
+    <section class="ym-card ym-words-card ym-stagger" style="--stagger: 3" aria-label="Словарь стоп-слов">
+      <div class="ym-section-head">
+        <span class="ym-eyebrow">02 / СТОП-СЛОВА</span>
+        <span class="ym-counter" id="countCustom">0</span>
+      </div>
+
+      <form class="ym-word-form" id="wordForm">
+        <input
+          type="text"
+          id="wordInput"
+          class="ym-input"
+          placeholder="Имя клиента, компания, домен..."
+          autocomplete="off"
+          maxlength="80"
+        >
+        <button type="submit" class="ym-add-btn" aria-label="Добавить стоп-слово">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14"/>
+            <path d="M12 5v14"/>
+          </svg>
+        </button>
+      </form>
+
+      <div class="ym-chips" id="wordChips" aria-live="polite"></div>
+    </section>
+
+    <!-- Bottom Action Bar -->
+    <section class="ym-actions ym-stagger" style="--stagger: 4">
+      <button type="button" class="ym-btn-primary" id="btnScreenshot">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/>
+          <circle cx="12" cy="13" r="3"/>
+        </svg>
+        <span>Снять скриншот PNG</span>
+      </button>
+
+      <button type="button" class="ym-btn-secondary" id="btnReset" title="Сбросить все маски и вернуть исходную страницу">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span>Сбросить всё</span>
+      </button>
+    </section>
+
+    <!-- Footer Status -->
+    <footer class="ym-footer ym-stagger" style="--stagger: 5">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
+      <span id="statusMessage">100% локально · без облаков и телеметрии</span>
+    </footer>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
