@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Yabl1ch Masker",
-  "version": "1.1.0",
-  "description": "Локальный режим приватности для скриншотов и записей экрана: авто-маскировка API-ключей, контактов, карт (Luhn), финансов, чёрная плашка, пипетка и запоминание правил для сайта.",
+  "version": "1.2.0",
+  "description": "Локальный Стриминг-мод для Chrome: пассивная авто-маскировка API-ключей, карт (Luhn), контактов и финансов по всему браузеру, чёрная плашка, пипетка и чистый PNG.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -33,7 +33,7 @@
         "src/detectors.js",
         "src/content.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_end"
     }
   ],
   "permissions": [
@@ -56,7 +56,7 @@
         "default": "Alt+Shift+M",
         "mac": "Alt+Shift+M"
       },
-      "description": "Включить или выключить авто-маскировку на текущей вкладке"
+      "description": "Включить или выключить пассивный Стриминг-мод"
     }
   }
 }

@@ -1,9 +1,9 @@
 /**
- * Yabl1ch Masker v1.1.0 — Content Script
- * Safe TreeWalker text-node masking, lossless DOM restoration,
- * Dual masking style (blur / black redaction bar),
- * Click-to-Blur pipette with Ctrl+Z undo & Esc exit,
- * Context menu element hiding, and per-site persistent CSS selectors.
+ * Yabl1ch Masker v1.2.0 — Content Script
+ * Passive Stream Mode across all tabs + instant cross-tab chrome.storage.onChanged sync,
+ * SPA navigation tracking, safe TreeWalker text-node masking, lossless DOM restoration,
+ * Dual masking style (blur / black redaction bar), Click-to-Blur pipette with Ctrl+Z undo,
+ * Context menu hiding, per-site saved CSS selectors, and per-domain pause.
  */
 
 (function initYabl1chMaskerContent() {
@@ -42,13 +42,10 @@
 
   const state = {
     config: {
+      ...detectors.DEFAULT_CONFIG,
       enabled: false,
-      secrets: true,
-      pii: true,
-      finance: false,
       customWords: [],
-      blurPx: 8,
-      maskStyle: 'blur',
+      pausedDomains: [],
     },
     pipetteActive: false,
     hoveredElement: null,
@@ -59,6 +56,7 @@
     isMutating: false,
     observer: null,
     observerTimer: null,
+    lastHref: window.location ? window.location.href : '',
     manualHistory: [],
     siteRemember: false,
     siteSelectors: [],
@@ -81,6 +79,33 @@
 
   function hasChromeStorage() {
     return typeof chrome !== 'undefined' && Boolean(chrome.storage?.local);
+  }
+
+  function normalizeConfig(raw) {
+    const base = detectors.DEFAULT_CONFIG;
+    if (!raw || typeof raw !== 'object') {
+      return {
+        ...base,
+        customWords: [],
+        pausedDomains: [],
+      };
+    }
+    return {
+      ...base,
+      ...raw,
+      streamMode: typeof raw.streamMode === 'boolean' ? raw.streamMode : true,
+      customWords: Array.isArray(raw.customWords) ? raw.customWords : [],
+      pausedDomains: Array.isArray(raw.pausedDomains) ? raw.pausedDomains : [],
+      maskStyle: raw.maskStyle === 'redact' ? 'redact' : 'blur',
+    };
+  }
+
+  function isCurrentSitePaused(cfg = state.config) {
+    return detectors.isDomainPaused(getSiteKey(), cfg.pausedDomains);
+  }
+
+  function isStreamActiveHere(cfg = state.config) {
+    return Boolean(cfg.streamMode) && !isCurrentSitePaused(cfg);
   }
 
   function setBlurStrength(px) {
@@ -175,7 +200,11 @@
   function syncBadgeToBackground() {
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
       chrome.runtime
-        .sendMessage({ type: 'YM_UPDATE_BADGE', total: state.counts.total })
+        .sendMessage({
+          type: 'YM_UPDATE_BADGE',
+          total: state.counts.total,
+          streamActive: isStreamActiveHere(),
+        })
         .catch((err) => {
           console.debug('[Yabl1ch Masker] Badge sync skipped:', err?.message);
         });
@@ -317,7 +346,6 @@
       }
     }
 
-    // Keep selectors whose elements are currently hidden (or not yet mounted in SPA)
     const nextSelectors = [];
     for (const sel of selectors) {
       if (currentSet.has(sel)) {
@@ -327,7 +355,6 @@
       try {
         const present = document.querySelector(sel);
         if (!present) {
-          // Element may exist on another route of the same domain — preserve it
           nextSelectors.push(sel);
         }
       } catch (err) {
@@ -355,59 +382,17 @@
           if (el === document.documentElement || el === document.body) {
             continue;
           }
-          el.classList.add('ym-blur-manual');
+          if (!el.classList.contains('ym-blur-manual')) {
+            el.classList.add('ym-blur-manual');
+            applied += 1;
+          }
           el.setAttribute('data-ym-selector', selector);
-          applied += 1;
         }
       } catch (err) {
         console.warn('[Yabl1ch Masker] Failed to apply stored selector:', selector, err?.message);
       }
     }
     return applied;
-  }
-
-  async function restoreSiteRulesOnStartup() {
-    if (!hasChromeStorage()) {
-      return;
-    }
-    try {
-      const [rulesRes, cfgRes] = await Promise.all([
-        chrome.storage.local.get(SITE_RULES_KEY),
-        chrome.storage.local.get(STORAGE_KEY),
-      ]);
-
-      const cfg = cfgRes[STORAGE_KEY];
-      if (cfg && typeof cfg === 'object') {
-        setBlurStrength(cfg.blurPx);
-        setMaskStyle(cfg.maskStyle);
-      }
-
-      const siteKey = getSiteKey();
-      const allRules = rulesRes[SITE_RULES_KEY] || {};
-      const rule = allRules[siteKey];
-      if (!rule || !rule.enabled || !Array.isArray(rule.selectors) || rule.selectors.length === 0) {
-        return;
-      }
-
-      state.siteRemember = true;
-      state.siteSelectors = rule.selectors.filter((s) => detectors.isSafeSelectorString(s));
-
-      applyStoredSiteSelectors(state.siteSelectors);
-      recomputeCounts();
-
-      // Secondary pass for SPA widgets mounted shortly after document_idle
-      setTimeout(() => {
-        if (!state.siteRemember || state.siteSelectors.length === 0) {
-          return;
-        }
-        const added = applyStoredSiteSelectors(state.siteSelectors);
-        if (added > 0) {
-          recomputeCounts();
-        }
-      }, 450);
-    } catch (err) {
-      console.error('[Yabl1ch Masker] Startup site rule restoration failed:', err);
-    }
   }
 
   /* ========================================================================
@@ -545,20 +530,20 @@
   }
 
   async function applyConfig(nextConfig) {
+    const normalized = normalizeConfig({ ...state.config, ...nextConfig });
+    const sitePaused = isCurrentSitePaused(normalized);
+    const shouldMask = !sitePaused && Boolean(nextConfig.enabled ?? normalized.streamMode);
+
     state.config = {
-      ...state.config,
-      ...nextConfig,
-      customWords: Array.isArray(nextConfig.customWords)
-        ? nextConfig.customWords
-        : state.config.customWords,
-      maskStyle: nextConfig.maskStyle === 'redact' ? 'redact' : (nextConfig.maskStyle === 'blur' ? 'blur' : state.config.maskStyle),
+      ...normalized,
+      enabled: shouldMask,
     };
 
     setBlurStrength(state.config.blurPx);
     setMaskStyle(state.config.maskStyle);
     clearAutoMasks();
 
-    if (state.config.enabled && document.body) {
+    if (shouldMask && document.body) {
       await scanAndMaskRoot(document.body, state.config);
       startObserver();
     } else {
@@ -566,6 +551,29 @@
     }
 
     return getPublicState();
+  }
+
+  function scheduleDynamicRescan() {
+    if (state.isMutating || !state.config.enabled || !document.body) {
+      return;
+    }
+    if (state.observerTimer) {
+      clearTimeout(state.observerTimer);
+    }
+    state.observerTimer = setTimeout(async () => {
+      if (state.isMutating || !state.config.enabled || !document.body) {
+        return;
+      }
+      try {
+        await scanAndMaskRoot(document.body, state.config);
+        if (state.siteRemember && state.siteSelectors.length > 0 && !isCurrentSitePaused()) {
+          applyStoredSiteSelectors(state.siteSelectors);
+        }
+        recomputeCounts();
+      } catch (err) {
+        console.error('[Yabl1ch Masker] Dynamic scan error:', err);
+      }
+    }, 220);
   }
 
   function startObserver() {
@@ -577,6 +585,13 @@
       if (state.isMutating || !state.config.enabled) {
         return;
       }
+      const currentHref = window.location ? window.location.href : '';
+      if (currentHref !== state.lastHref) {
+        state.lastHref = currentHref;
+        scheduleDynamicRescan();
+        return;
+      }
+
       let hasRelevantChange = false;
       for (const m of mutations) {
         if (
@@ -595,24 +610,9 @@
           break;
         }
       }
-      if (!hasRelevantChange) {
-        return;
+      if (hasRelevantChange) {
+        scheduleDynamicRescan();
       }
-
-      if (state.observerTimer) {
-        clearTimeout(state.observerTimer);
-      }
-      state.observerTimer = setTimeout(async () => {
-        if (state.isMutating || !state.config.enabled || !document.body) {
-          return;
-        }
-        try {
-          await scanAndMaskRoot(document.body, state.config);
-          recomputeCounts();
-        } catch (err) {
-          console.error('[Yabl1ch Masker] Dynamic scan error:', err);
-        }
-      }, 260);
     });
 
     state.observer.observe(document.body, {
@@ -632,6 +632,141 @@
       state.observer = null;
     }
   }
+
+  /* ========================================================================
+   * Passive Stream Mode Bootstrap + Cross-Tab chrome.storage.onChanged Sync
+   * ====================================================================== */
+
+  async function bootstrapOnLoad() {
+    if (!hasChromeStorage()) {
+      return;
+    }
+    try {
+      const [rulesRes, cfgRes] = await Promise.all([
+        chrome.storage.local.get(SITE_RULES_KEY),
+        chrome.storage.local.get(STORAGE_KEY),
+      ]);
+
+      const cfg = normalizeConfig(cfgRes[STORAGE_KEY]);
+      const siteKey = getSiteKey();
+      const sitePaused = detectors.isDomainPaused(siteKey, cfg.pausedDomains);
+
+      state.config = { ...cfg, enabled: Boolean(cfg.streamMode) && !sitePaused };
+      setBlurStrength(cfg.blurPx);
+      setMaskStyle(cfg.maskStyle);
+
+      const allRules = rulesRes[SITE_RULES_KEY] || {};
+      const rule = allRules[siteKey];
+      if (rule && rule.enabled && Array.isArray(rule.selectors) && rule.selectors.length > 0) {
+        state.siteRemember = true;
+        state.siteSelectors = rule.selectors.filter((s) => detectors.isSafeSelectorString(s));
+        if (!sitePaused) {
+          applyStoredSiteSelectors(state.siteSelectors);
+        }
+      }
+
+      if (cfg.streamMode && !sitePaused && document.body) {
+        await scanAndMaskRoot(document.body, state.config);
+        startObserver();
+      }
+
+      recomputeCounts();
+
+      // Secondary pass for SPA widgets mounted shortly after document_end
+      if (!sitePaused && (cfg.streamMode || (state.siteRemember && state.siteSelectors.length > 0))) {
+        setTimeout(async () => {
+          if (isCurrentSitePaused()) {
+            return;
+          }
+          try {
+            if (state.config.enabled && document.body) {
+              await scanAndMaskRoot(document.body, state.config);
+            }
+            if (state.siteRemember && state.siteSelectors.length > 0) {
+              applyStoredSiteSelectors(state.siteSelectors);
+            }
+            recomputeCounts();
+          } catch (err) {
+            console.error('[Yabl1ch Masker] Secondary SPA scan error:', err);
+          }
+        }, 450);
+      }
+    } catch (err) {
+      console.error('[Yabl1ch Masker] Startup bootstrap failed:', err);
+    }
+  }
+
+  function setupStorageSyncListener() {
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) {
+      return;
+    }
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) {
+        return;
+      }
+
+      const oldCfg = normalizeConfig(changes[STORAGE_KEY].oldValue);
+      const newCfg = normalizeConfig(changes[STORAGE_KEY].newValue);
+      const siteKey = getSiteKey();
+      const wasPaused = detectors.isDomainPaused(siteKey, oldCfg.pausedDomains);
+      const isPaused = detectors.isDomainPaused(siteKey, newCfg.pausedDomains);
+
+      (async () => {
+        try {
+          if (isPaused) {
+            state.config = { ...newCfg, enabled: false };
+            stopObserver();
+            clearAutoMasks();
+            if (!wasPaused) {
+              clearManualBlurs();
+            }
+            recomputeCounts();
+            return;
+          }
+
+          if (!newCfg.streamMode) {
+            // Stream Mode was explicitly turned OFF -> clear auto-masks across all open tabs
+            if (oldCfg.streamMode) {
+              state.config = { ...newCfg, enabled: false };
+              stopObserver();
+              clearAutoMasks();
+              recomputeCounts();
+              return;
+            }
+            // Manual mode active on this tab: keep styling synced
+            if (state.config.enabled) {
+              await applyConfig({ ...newCfg, enabled: true });
+            } else {
+              state.config = { ...newCfg, enabled: false };
+              setBlurStrength(newCfg.blurPx);
+              setMaskStyle(newCfg.maskStyle);
+              recomputeCounts();
+            }
+            return;
+          }
+
+          // Stream Mode is ON and this domain is not paused -> apply live across all open tabs
+          if (wasPaused && state.siteRemember && state.siteSelectors.length > 0) {
+            applyStoredSiteSelectors(state.siteSelectors);
+          }
+          await applyConfig({ ...newCfg, enabled: true });
+        } catch (err) {
+          console.error('[Yabl1ch Masker] Cross-tab storage sync failed:', err);
+        }
+      })();
+    });
+  }
+
+  // SPA navigation listeners (React/Next.js/Vue history transitions)
+  window.addEventListener('popstate', () => {
+    state.lastHref = window.location.href;
+    scheduleDynamicRescan();
+  });
+  window.addEventListener('hashchange', () => {
+    state.lastHref = window.location.href;
+    scheduleDynamicRescan();
+  });
 
   /* ========================================================================
    * Manual Element Hide / Undo (Ctrl+Z) / Context Menu / Pipette Mode
@@ -706,7 +841,7 @@
 
     const hint = document.createElement('span');
     hint.className = 'ym-hud-hint';
-    hint.textContent = 'Клик — скрыть блок';
+    hint.textContent = 'Клик: скрыть блок';
 
     const badge = document.createElement('span');
     badge.className = 'ym-hud-badge';
@@ -882,6 +1017,7 @@
     clearManualBlurs();
     state.config = {
       ...state.config,
+      streamMode: false,
       enabled: false,
       secrets: false,
       pii: false,
@@ -896,6 +1032,8 @@
     return {
       ok: true,
       hostname: getSiteKey(),
+      streamActive: isStreamActiveHere(),
+      sitePaused: isCurrentSitePaused(),
       pipetteActive: state.pipetteActive,
       siteRemember: state.siteRemember,
       siteRuleCount: state.siteSelectors.length,
@@ -912,7 +1050,6 @@
     });
   }
 
-  // Track last right-clicked target for Chrome context menu action
   document.addEventListener(
     'contextmenu',
     (event) => {
@@ -924,7 +1061,6 @@
     true
   );
 
-  // Global Ctrl+Z undo when user is not inside an editable input and has recent manual hides
   document.addEventListener(
     'keydown',
     (event) => {
@@ -948,7 +1084,6 @@
     true
   );
 
-  // Expose helper API for automated E2E & local demo verification
   globalThis.__Yabl1chMaskerAPI = {
     applyConfig,
     setMaskStyle,
@@ -966,8 +1101,8 @@
     clearManualBlurs,
   };
 
-  // Auto-restore saved per-site rules on page load (zero scanning if site has no saved rules)
-  restoreSiteRulesOnStartup();
+  setupStorageSyncListener();
+  bootstrapOnLoad();
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

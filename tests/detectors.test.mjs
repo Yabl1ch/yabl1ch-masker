@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import {
   CATEGORIES,
+  DEFAULT_CONFIG,
+  isDomainPaused,
+  setDomainPaused,
   isValidLuhn,
   isLikelyCardNumber,
   isLikelyPhone,
@@ -246,4 +249,26 @@ test('16. Performance benchmark: scans 50 KB of realistic mixed text in under 20
 
   assert.ok(matches.length >= repeatCount * 7, `Expected >= ${repeatCount * 7} matches, got ${matches.length}`);
   assert.ok(elapsedMs < 20, `50 KB scan took ${elapsedMs.toFixed(2)} ms (limit: 20 ms)`);
+});
+
+test('17. DEFAULT_CONFIG enables passive Stream Mode by default', () => {
+  assert.equal(DEFAULT_CONFIG.streamMode, true);
+  assert.equal(DEFAULT_CONFIG.secrets, true);
+  assert.equal(DEFAULT_CONFIG.pii, true);
+  assert.deepEqual(DEFAULT_CONFIG.pausedDomains, []);
+});
+
+test('18. Per-domain pause helpers normalize case, deduplicate, and toggle cleanly', () => {
+  assert.equal(isDomainPaused('App.Example.COM', ['app.example.com']), true);
+  assert.equal(isDomainPaused('other.example.com', ['app.example.com']), false);
+  assert.equal(isDomainPaused('example.com', []), false);
+
+  const added = setDomainPaused('Dashboard.Site.RU', ['github.com'], true);
+  assert.deepEqual(added, ['github.com', 'dashboard.site.ru']);
+
+  const deduped = setDomainPaused('dashboard.site.ru', added, true);
+  assert.deepEqual(deduped, ['github.com', 'dashboard.site.ru']);
+
+  const removed = setDomainPaused('DASHBOARD.SITE.RU', deduped, false);
+  assert.deepEqual(removed, ['github.com']);
 });

@@ -1,7 +1,7 @@
 /**
- * Yabl1ch Masker v1.1.0 — Manifest V3 Service Worker
- * Stateless architecture: all persisted preferences & per-site rules live in chrome.storage.local.
- * Handles context menu, hotkeys (Alt+Shift+B, Alt+Shift+M), toolbar badge, and clean PNG screenshot.
+ * Yabl1ch Masker v1.2.0 — Manifest V3 Service Worker
+ * Stateless architecture: all preferences, Stream Mode state, paused domains & site rules
+ * live in chrome.storage.local and broadcast across tabs via chrome.storage.onChanged.
  */
 
 const STORAGE_KEY = 'yabl1chMaskerConfig';
@@ -9,11 +9,13 @@ const SITE_RULES_KEY = 'yabl1chMaskerSiteRules';
 const CONTEXT_MENU_ID = 'ym-mask-element';
 
 const DEFAULT_CONFIG = Object.freeze({
+  streamMode: true,
   enabled: true,
   secrets: true,
   pii: true,
   finance: false,
   customWords: [],
+  pausedDomains: [],
   blurPx: 8,
   maskStyle: 'blur',
 });
@@ -22,6 +24,7 @@ const RESTRICTED_PREFIXES = [
   'chrome://',
   'chrome-extension://',
   'edge://',
+  'brave://',
   'about:',
   'devtools://',
   'view-source:',
@@ -46,37 +49,42 @@ function isInjectableUrl(url) {
   );
 }
 
-async function getStoredConfig() {
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  const stored = result[STORAGE_KEY];
+function normalizeConfig(stored) {
   if (!stored || typeof stored !== 'object') {
     return { ...DEFAULT_CONFIG };
   }
   return {
     ...DEFAULT_CONFIG,
     ...stored,
+    streamMode: typeof stored.streamMode === 'boolean' ? stored.streamMode : true,
     customWords: Array.isArray(stored.customWords) ? stored.customWords : [],
+    pausedDomains: Array.isArray(stored.pausedDomains) ? stored.pausedDomains : [],
     maskStyle: stored.maskStyle === 'redact' ? 'redact' : 'blur',
   };
 }
 
+async function getStoredConfig() {
+  const result = await chrome.storage.local.get(STORAGE_KEY);
+  return normalizeConfig(result[STORAGE_KEY]);
+}
+
 async function saveStoredConfig(nextConfig) {
-  const merged = {
-    ...DEFAULT_CONFIG,
-    ...nextConfig,
-    customWords: Array.isArray(nextConfig.customWords) ? nextConfig.customWords : [],
-    maskStyle: nextConfig.maskStyle === 'redact' ? 'redact' : 'blur',
-  };
+  const merged = normalizeConfig(nextConfig);
   await chrome.storage.local.set({ [STORAGE_KEY]: merged });
   return merged;
 }
 
-async function updateTabBadge(tabId, totalCount) {
+async function updateTabBadge(tabId, totalCount, streamActive = false) {
   if (typeof tabId !== 'number') {
     return;
   }
   const count = Number(totalCount) || 0;
-  const text = count > 0 ? String(count > 999 ? '999+' : count) : '';
+  let text = '';
+  if (count > 0) {
+    text = String(count > 999 ? '999+' : count);
+  } else if (streamActive) {
+    text = 'ON';
+  }
   try {
     await chrome.action.setBadgeBackgroundColor({ tabId, color: '#22C55E' });
     await chrome.action.setBadgeTextColor({ tabId, color: '#052014' });
@@ -176,24 +184,31 @@ async function captureCleanScreenshot(tab) {
 chrome.runtime.onInstalled.addListener(async (details) => {
   try {
     const existing = await chrome.storage.local.get([STORAGE_KEY, SITE_RULES_KEY]);
-    if (!existing[STORAGE_KEY]) {
-      await chrome.storage.local.set({ [STORAGE_KEY]: DEFAULT_CONFIG });
-    } else {
-      await saveStoredConfig(existing[STORAGE_KEY]);
-    }
+    const cfg = existing[STORAGE_KEY]
+      ? await saveStoredConfig(existing[STORAGE_KEY])
+      : await saveStoredConfig(DEFAULT_CONFIG);
     if (!existing[SITE_RULES_KEY]) {
       await chrome.storage.local.set({ [SITE_RULES_KEY]: {} });
     }
     await chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
     await chrome.action.setBadgeTextColor({ color: '#052014' });
+    await chrome.action.setBadgeText({ text: cfg.streamMode ? 'ON' : '' });
     setupContextMenu();
   } catch (err) {
     console.error('[Yabl1ch Masker] onInstalled setup error:', details.reason, err);
   }
 });
 
-chrome.runtime.onStartup.addListener(() => {
-  setupContextMenu();
+chrome.runtime.onStartup.addListener(async () => {
+  try {
+    setupContextMenu();
+    const cfg = await getStoredConfig();
+    await chrome.action.setBadgeBackgroundColor({ color: '#22C55E' });
+    await chrome.action.setBadgeTextColor({ color: '#052014' });
+    await chrome.action.setBadgeText({ text: cfg.streamMode ? 'ON' : '' });
+  } catch (err) {
+    console.error('[Yabl1ch Masker] onStartup setup error:', err);
+  }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -212,7 +227,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       config,
     });
     if (response && response.counts) {
-      await updateTabBadge(tab.id, response.counts.total);
+      await updateTabBadge(tab.id, response.counts.total, Boolean(response.streamActive));
     }
   } catch (err) {
     console.error('[Yabl1ch Masker] Context menu action failed:', err);
@@ -222,40 +237,46 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 chrome.commands.onCommand.addListener(async (command) => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || typeof tab.id !== 'number' || !isInjectableUrl(tab.url)) {
-      console.warn('[Yabl1ch Masker] Shortcut skipped on restricted page:', command);
+
+    if (command === 'toggle-auto-mask') {
+      const config = await getStoredConfig();
+      const nextStream = !config.streamMode;
+      const updated = await saveStoredConfig({
+        ...config,
+        streamMode: nextStream,
+        enabled: nextStream,
+        secrets: nextStream ? (config.secrets || true) : config.secrets,
+        pii: nextStream ? (config.pii || true) : config.pii,
+      });
+      await chrome.action.setBadgeText({ text: nextStream ? 'ON' : '' });
+
+      if (tab && typeof tab.id === 'number' && isInjectableUrl(tab.url)) {
+        await ensureContentScript(tab.id);
+        const state = await chrome.tabs.sendMessage(tab.id, {
+          type: 'YM_APPLY_CONFIG',
+          config: updated,
+          toast: nextStream ? 'Стриминг-мод включён' : 'Стриминг-мод выключен',
+        });
+        if (state && state.counts) {
+          await updateTabBadge(tab.id, state.counts.total, Boolean(state.streamActive));
+        }
+      }
       return;
     }
 
-    await ensureContentScript(tab.id);
-    const config = await getStoredConfig();
-
     if (command === 'toggle-pipette') {
+      if (!tab || typeof tab.id !== 'number' || !isInjectableUrl(tab.url)) {
+        console.warn('[Yabl1ch Masker] Pipette shortcut skipped on restricted page.');
+        return;
+      }
+      await ensureContentScript(tab.id);
+      const config = await getStoredConfig();
       const state = await chrome.tabs.sendMessage(tab.id, {
         type: 'YM_TOGGLE_PIPETTE',
         config,
       });
       if (state && state.counts) {
-        await updateTabBadge(tab.id, state.counts.total);
-      }
-      return;
-    }
-
-    if (command === 'toggle-auto-mask') {
-      const nextEnabled = !config.enabled;
-      const updated = await saveStoredConfig({
-        ...config,
-        enabled: nextEnabled,
-        secrets: nextEnabled ? (config.secrets || true) : config.secrets,
-        pii: nextEnabled ? (config.pii || true) : config.pii,
-      });
-      const state = await chrome.tabs.sendMessage(tab.id, {
-        type: 'YM_APPLY_CONFIG',
-        config: updated,
-        toast: nextEnabled ? 'Авто-маскировка включена' : 'Авто-маскировка на паузе',
-      });
-      if (state && state.counts) {
-        await updateTabBadge(tab.id, state.counts.total);
+        await updateTabBadge(tab.id, state.counts.total, Boolean(state.streamActive));
       }
     }
   } catch (err) {
@@ -272,7 +293,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       try {
         const tabId = typeof message.tabId === 'number' ? message.tabId : sender.tab?.id;
-        await updateTabBadge(tabId, Number(message.total) || 0);
+        await updateTabBadge(tabId, Number(message.total) || 0, Boolean(message.streamActive));
         sendResponse({ ok: true });
       } catch (err) {
         console.error('[Yabl1ch Masker] Badge message error:', err);

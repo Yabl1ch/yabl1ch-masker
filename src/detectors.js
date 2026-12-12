@@ -24,14 +24,71 @@ const CATEGORY_PRIORITY = Object.freeze({
 });
 
 const DEFAULT_CONFIG = Object.freeze({
+  streamMode: true,
   enabled: true,
   secrets: true,
   pii: true,
   finance: false,
   customWords: [],
+  pausedDomains: [],
   blurPx: 8,
   maskStyle: MASK_STYLES.BLUR,
 });
+
+/**
+ * Normalizes a hostname string for domain pause-list comparisons.
+ * @param {string} hostname
+ * @returns {string}
+ */
+function normalizeHostname(hostname) {
+  if (typeof hostname !== 'string') {
+    return '';
+  }
+  return hostname.trim().toLowerCase();
+}
+
+/**
+ * Checks whether passive masking is paused on a given hostname.
+ * @param {string} hostname
+ * @param {string[]} pausedDomains
+ * @returns {boolean}
+ */
+function isDomainPaused(hostname, pausedDomains) {
+  const host = normalizeHostname(hostname);
+  if (!host || !Array.isArray(pausedDomains) || pausedDomains.length === 0) {
+    return false;
+  }
+  for (const entry of pausedDomains) {
+    if (normalizeHostname(entry) === host) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Pure helper returning an updated deduplicated pausedDomains array.
+ * @param {string} hostname
+ * @param {string[]} pausedDomains
+ * @param {boolean} shouldPause
+ * @returns {string[]}
+ */
+function setDomainPaused(hostname, pausedDomains, shouldPause) {
+  const host = normalizeHostname(hostname);
+  const clean = Array.isArray(pausedDomains)
+    ? Array.from(new Set(pausedDomains.map(normalizeHostname).filter(Boolean)))
+    : [];
+  if (!host) {
+    return clean;
+  }
+  if (shouldPause) {
+    if (!clean.includes(host)) {
+      clean.push(host);
+    }
+    return clean;
+  }
+  return clean.filter((d) => d !== host);
+}
 
 /**
  * Escapes special RegExp characters in user-supplied strings.
@@ -568,6 +625,9 @@ const Yabl1chDetectors = {
   CATEGORIES,
   MASK_STYLES,
   DEFAULT_CONFIG,
+  normalizeHostname,
+  isDomainPaused,
+  setDomainPaused,
   escapeRegExp,
   escapeCssIdent,
   isLikelyDynamicId,
@@ -589,6 +649,9 @@ if (typeof module === 'object' && module.exports) {
     CATEGORIES,
     MASK_STYLES,
     DEFAULT_CONFIG,
+    normalizeHostname,
+    isDomainPaused,
+    setDomainPaused,
     escapeRegExp,
     escapeCssIdent,
     isLikelyDynamicId,

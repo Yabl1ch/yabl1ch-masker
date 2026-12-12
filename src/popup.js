@@ -1,17 +1,21 @@
 /**
- * Yabl1ch Masker v1.1.0 — Popup Controller (MV3)
- * Uses async/await exclusively; manages mask style (blur / redact),
+ * Yabl1ch Masker v1.2.0 — Popup Controller (MV3)
+ * Controls passive Stream Mode across all tabs, per-domain pause, mask style (blur / redact),
  * auto-detection toggles, per-site selector persistence, stop-words, pipette, and PNG screenshot.
  */
 
+(function initYabl1chMaskerPopup() {
 const STORAGE_KEY = 'yabl1chMaskerConfig';
+const detectors = globalThis.Yabl1chDetectors;
 
 const DEFAULT_CONFIG = Object.freeze({
+  streamMode: true,
   enabled: true,
   secrets: true,
   pii: true,
   finance: false,
   customWords: [],
+  pausedDomains: [],
   blurPx: 8,
   maskStyle: 'blur',
 });
@@ -20,6 +24,7 @@ const RESTRICTED_PREFIXES = [
   'chrome://',
   'chrome-extension://',
   'edge://',
+  'brave://',
   'about:',
   'devtools://',
   'view-source:',
@@ -32,6 +37,10 @@ const ui = {
   statusDot: document.getElementById('statusDot'),
   pageNotice: document.getElementById('pageNotice'),
   pageNoticeText: document.getElementById('pageNoticeText'),
+  streamCard: document.getElementById('streamCard'),
+  streamDesc: document.getElementById('streamDesc'),
+  streamTag: document.getElementById('streamTag'),
+  toggleStreamMode: document.getElementById('toggleStreamMode'),
   btnStyleBlur: document.getElementById('btnStyleBlur'),
   btnStyleRedact: document.getElementById('btnStyleRedact'),
   btnPipette: document.getElementById('btnPipette'),
@@ -48,6 +57,7 @@ const ui = {
   blurRange: document.getElementById('blurRange'),
   blurValue: document.getElementById('blurValue'),
   siteHostLabel: document.getElementById('siteHostLabel'),
+  toggleSitePause: document.getElementById('toggleSitePause'),
   countSiteRules: document.getElementById('countSiteRules'),
   btnClearSite: document.getElementById('btnClearSite'),
   toggleSiteRemember: document.getElementById('toggleSiteRemember'),
@@ -61,6 +71,7 @@ const ui = {
 };
 
 let currentTab = null;
+let currentHostname = '';
 let currentConfig = { ...DEFAULT_CONFIG };
 let isPageInjectable = false;
 let statusResetTimer = null;
@@ -82,16 +93,16 @@ function isInjectableUrl(url) {
   );
 }
 
-function getHostnameLabel(url) {
+function getHostnameFromUrl(url) {
   if (!url) {
-    return 'Текущий домен';
+    return '';
   }
   try {
     const parsed = new URL(url);
-    return parsed.hostname || 'local-file';
+    return (parsed.hostname || 'local-file').toLowerCase();
   } catch (err) {
     console.debug('[Yabl1ch Masker] URL parse fallback:', err?.message);
-    return 'Текущий домен';
+    return '';
   }
 }
 
@@ -110,7 +121,7 @@ function setStatus(text, tone = 'default') {
   }
   if (tone !== 'default') {
     statusResetTimer = setTimeout(() => {
-      ui.statusMessage.textContent = '100% локально · Alt+Shift+M авто-маскировка';
+      ui.statusMessage.textContent = '100% локально · Alt+Shift+M Стриминг-мод';
       ui.footer.classList.remove('is-success', 'is-error');
     }, 3200);
   }
@@ -125,7 +136,8 @@ function setCounter(el, value) {
 function renderCounts(counts = {}) {
   const total = Number(counts.total) || 0;
   ui.totalCount.textContent = String(total);
-  ui.statusDot.classList.toggle('is-idle', total === 0);
+  const streamOn = Boolean(currentConfig.streamMode) && !isCurrentHostPaused();
+  ui.statusDot.classList.toggle('is-idle', total === 0 && !streamOn);
 
   setCounter(ui.countSecrets, counts.secrets);
   setCounter(ui.countPii, counts.pii);
@@ -134,19 +146,52 @@ function renderCounts(counts = {}) {
   setCounter(ui.countManual, counts.manual);
 }
 
+function isCurrentHostPaused() {
+  if (!currentHostname || !detectors) {
+    return false;
+  }
+  return detectors.isDomainPaused(currentHostname, currentConfig.pausedDomains);
+}
+
 function renderSiteState(siteRemember, siteRuleCount, hostname) {
   if (hostname) {
+    currentHostname = hostname;
     ui.siteHostLabel.textContent = hostname;
     ui.siteHostLabel.title = hostname;
   }
+  ui.toggleSitePause.checked = isCurrentHostPaused();
+  ui.toggleSitePause.disabled = !isPageInjectable;
+
   ui.toggleSiteRemember.checked = Boolean(siteRemember);
+  ui.toggleSiteRemember.disabled = !isPageInjectable;
+
   const count = Number(siteRuleCount) || 0;
   setCounter(ui.countSiteRules, count);
-  ui.btnClearSite.disabled = count === 0 && !siteRemember;
+  ui.btnClearSite.disabled = !isPageInjectable || (count === 0 && !siteRemember);
 }
 
 function renderConfig(config, pipetteActive = false) {
   const isRedact = config.maskStyle === 'redact';
+  const streamOn = Boolean(config.streamMode);
+  const sitePaused = isCurrentHostPaused();
+
+  ui.toggleStreamMode.checked = streamOn;
+  ui.streamCard.classList.toggle('is-on', streamOn && !sitePaused);
+  ui.streamCard.classList.toggle('is-paused', streamOn && sitePaused);
+
+  if (streamOn && sitePaused) {
+    ui.streamTag.textContent = 'ПАУЗА';
+    ui.streamTag.className = 'ym-pill-tag is-warn';
+    ui.streamDesc.textContent = 'На этом сайте защита на паузе';
+  } else if (streamOn) {
+    ui.streamTag.textContent = 'ВКЛ';
+    ui.streamTag.className = 'ym-pill-tag';
+    ui.streamDesc.textContent = 'Пассивная защита по всему браузеру';
+  } else {
+    ui.streamTag.textContent = 'РУЧНОЙ';
+    ui.streamTag.className = 'ym-pill-tag is-off';
+    ui.streamDesc.textContent = 'Только по открытию или хоткею';
+  }
 
   ui.btnStyleBlur.classList.toggle('is-active', !isRedact);
   ui.btnStyleBlur.setAttribute('aria-checked', String(!isRedact));
@@ -168,7 +213,8 @@ function renderConfig(config, pipetteActive = false) {
   ui.blurValue.textContent = isRedact ? 'Заливка' : `${blurPx} px`;
 
   const anyAutoOn =
-    Boolean(config.enabled) &&
+    !sitePaused &&
+    Boolean(config.enabled || config.streamMode) &&
     (Boolean(config.secrets) ||
       Boolean(config.pii) ||
       Boolean(config.finance) ||
@@ -196,7 +242,7 @@ function renderWordChips(words) {
     removeBtn.className = 'ym-chip-remove';
     removeBtn.setAttribute('aria-label', `Удалить стоп-слово ${word}`);
     removeBtn.innerHTML =
-      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+      '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
     removeBtn.addEventListener('click', async () => {
       await removeCustomWord(word);
     });
@@ -218,7 +264,9 @@ async function loadStoredConfig() {
   return {
     ...DEFAULT_CONFIG,
     ...stored,
+    streamMode: typeof stored.streamMode === 'boolean' ? stored.streamMode : true,
     customWords: Array.isArray(stored.customWords) ? stored.customWords : [],
+    pausedDomains: Array.isArray(stored.pausedDomains) ? stored.pausedDomains : [],
     maskStyle: stored.maskStyle === 'redact' ? 'redact' : 'blur',
   };
 }
@@ -227,9 +275,16 @@ async function saveConfig(nextConfig) {
   currentConfig = {
     ...currentConfig,
     ...nextConfig,
+    streamMode:
+      typeof nextConfig.streamMode === 'boolean'
+        ? nextConfig.streamMode
+        : currentConfig.streamMode,
     customWords: Array.isArray(nextConfig.customWords)
       ? nextConfig.customWords
       : currentConfig.customWords,
+    pausedDomains: Array.isArray(nextConfig.pausedDomains)
+      ? nextConfig.pausedDomains
+      : currentConfig.pausedDomains,
     maskStyle:
       nextConfig.maskStyle === 'redact'
         ? 'redact'
@@ -268,6 +323,9 @@ function applyResponseToUi(response, config = currentConfig) {
   if (!response || !response.ok) {
     return;
   }
+  if (response.hostname) {
+    currentHostname = response.hostname;
+  }
   renderConfig(config, response.pipetteActive);
   renderCounts(response.counts);
   renderSiteState(response.siteRemember, response.siteRuleCount, response.hostname);
@@ -289,6 +347,56 @@ async function syncConfigToPage(config) {
     console.error('[Yabl1ch Masker] Sync config error:', err);
     setStatus('Не удалось применить маски на этой вкладке', 'error');
   }
+}
+
+async function handleToggleStreamMode() {
+  const nextStream = ui.toggleStreamMode.checked;
+  const updated = await saveConfig({
+    streamMode: nextStream,
+    enabled: nextStream,
+    secrets: nextStream ? (currentConfig.secrets || true) : currentConfig.secrets,
+    pii: nextStream ? (currentConfig.pii || true) : currentConfig.pii,
+  });
+
+  if (typeof chrome !== 'undefined' && chrome.action?.setBadgeText) {
+    try {
+      await chrome.action.setBadgeText({ text: nextStream ? 'ON' : '' });
+    } catch (err) {
+      console.debug('[Yabl1ch Masker] Global badge update skipped:', err?.message);
+    }
+  }
+
+  await syncConfigToPage(updated);
+  setStatus(
+    nextStream
+      ? 'Стриминг-мод включён на всех вкладках'
+      : 'Стриминг-мод выключен, переход в ручной режим',
+    'success'
+  );
+}
+
+async function handleToggleSitePause() {
+  if (!isPageInjectable || !currentHostname || !detectors) {
+    ui.toggleSitePause.checked = false;
+    return;
+  }
+  const shouldPause = ui.toggleSitePause.checked;
+  const nextPaused = detectors.setDomainPaused(
+    currentHostname,
+    currentConfig.pausedDomains,
+    shouldPause
+  );
+  const updated = await saveConfig({ pausedDomains: nextPaused });
+  await syncConfigToPage({
+    ...updated,
+    enabled: !shouldPause && updated.streamMode,
+  });
+  setStatus(
+    shouldPause
+      ? `Пауза включена для ${currentHostname}`
+      : `Защита возобновлена для ${currentHostname}`,
+    'success'
+  );
 }
 
 async function setStyle(maskStyle) {
@@ -421,12 +529,21 @@ async function handleScreenshot() {
 
 async function handleResetAll() {
   const cleared = await saveConfig({
+    streamMode: false,
     enabled: false,
     secrets: false,
     pii: false,
     finance: false,
     customWords: [],
   });
+
+  if (typeof chrome !== 'undefined' && chrome.action?.setBadgeText) {
+    try {
+      await chrome.action.setBadgeText({ text: '' });
+    } catch (err) {
+      console.debug('[Yabl1ch Masker] Badge clear skipped:', err?.message);
+    }
+  }
 
   if (isPageInjectable && currentTab) {
     try {
@@ -450,6 +567,8 @@ async function handleResetAll() {
 }
 
 function bindEvents() {
+  ui.toggleStreamMode.addEventListener('change', handleToggleStreamMode);
+  ui.toggleSitePause.addEventListener('change', handleToggleSitePause);
   ui.btnStyleBlur.addEventListener('click', () => setStyle('blur'));
   ui.btnStyleRedact.addEventListener('click', () => setStyle('redact'));
 
@@ -521,20 +640,21 @@ async function initPopup() {
     if (!isPageInjectable) {
       ui.pageNotice.hidden = false;
       ui.pageNoticeText.textContent =
-        'На служебных страницах браузера (chrome://, edge://, Web Store) маскировка недоступна.';
+        'На служебных страницах браузера маскировка недоступна.';
       renderCounts({});
       renderSiteState(false, 0, 'Служебная вкладка');
       return;
     }
 
-    renderSiteState(false, 0, getHostnameLabel(currentTab.url));
+    currentHostname = getHostnameFromUrl(currentTab.url);
+    renderSiteState(false, 0, currentHostname);
     await ensureInjected(currentTab.id);
-    const response = await chrome.tabs.sendMessage(currentTab.id, {
-      type: 'YM_APPLY_CONFIG',
-      config: currentConfig,
-    });
 
-    applyResponseToUi(response, currentConfig);
+    // Fetch live page state first; apply if Stream Mode is on and site isn't paused
+    const stateRes = await chrome.tabs.sendMessage(currentTab.id, { type: 'YM_GET_STATE' });
+    if (stateRes && stateRes.ok) {
+      applyResponseToUi(stateRes, currentConfig);
+    }
   } catch (err) {
     console.error('[Yabl1ch Masker] Popup initialization failed:', err);
     ui.pageNotice.hidden = false;
@@ -548,3 +668,4 @@ document.addEventListener('DOMContentLoaded', () => {
     console.error('[Yabl1ch Masker] Unhandled popup error:', err);
   });
 });
+})();

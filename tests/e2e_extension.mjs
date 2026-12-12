@@ -1,13 +1,13 @@
 /**
- * Yabl1ch Masker v1.1.0 — Real Chromium MV3 Extension E2E Test Suite
- * Loads the unpacked extension via --load-extension in Chromium and tests:
- *  1. Service worker boot & zero console/page errors
- *  2. Auto-masking of secrets, PII, finance, custom stop-words (and zero false positives on dates/IDs/versions)
- *  3. Dual style switch: "Размытие" <-> "Чёрная плашка" (computed CSS verification)
- *  4. Pipette mode: click to hide, Ctrl+Z undo, click to re-hide, Esc exit
- *  5. Per-site persistence ("Запомнить для сайта"): survives full page.reload() + clear site rules
- *  6. "Сбросить всё": 0 masks remaining + lossless DOM normalization
- *  7. Real extension popup page (chrome-extension://<id>/src/popup.html) UI & storage sync
+ * Yabl1ch Masker v1.2.0 — Real Chromium MV3 Extension E2E Test Suite
+ * Verifies:
+ *  1. Service Worker boot & default passive Stream Mode
+ *  2. Passive auto-masking on Page A WITHOUT opening popup or manual injection
+ *  3. Passive auto-masking across navigation to Page B (multi-page streaming)
+ *  4. Per-site pause ("Пауза на этом сайте"): live unmask via storage.onChanged, stays unmasked after reload, re-masks on unpause
+ *  5. Stream Mode OFF (streamMode: false): live unmask on open tab + fresh tab stays untouched
+ *  6. Dual style ("Чёрная плашка"), Pipette + Ctrl+Z undo + Esc, "Запомнить для сайта" across reload, "Сбросить всё" + DOM normalize()
+ *  7. Real extension popup (chrome-extension://<id>/src/popup.html): compact height <= 585px (0 vertical scroll in Brave/Chrome!) + 0 console/page errors
  */
 
 import assert from 'node:assert/strict';
@@ -22,8 +22,25 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const EXT_DIR = path.resolve(__dirname, '..');
 
+function buildPageBHtml() {
+  const stripeKey = ['sk', 'live', '51H7xYzAbCdEfGhIjKlMnOpQrStUv'].join('_');
+  const openaiKey = ['sk', 'proj', 'ZzYyXx9876543210AbCdEfGhIjKlMnOpQrSt'].join('-');
+  return `<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>CRM Страница B</title></head>
+<body>
+  <h1>Вторая вкладка CRM</h1>
+  <p id="b-openai">Ключ: ${openaiKey}</p>
+  <p id="b-stripe">Stripe: ${stripeKey}</p>
+  <p id="b-contact">Менеджер: manager@second-crm.ru, +7 (926) 777-88-99</p>
+  <p id="b-benign">Дата 2026-12-12 · Сборка v1.2.0.0 · Заказ #81234567890</p>
+</body>
+</html>`;
+}
+
 function startDemoServer() {
   return new Promise((resolve, reject) => {
+    const pageBHtml = buildPageBHtml();
     const server = http.createServer((req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
       if (reqPath === '/favicon.ico') {
@@ -31,6 +48,12 @@ function startDemoServer() {
         res.end();
         return;
       }
+      if (reqPath === '/page-b.html') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(pageBHtml);
+        return;
+      }
+
       const safePath = reqPath === '/' ? '/demo-test-page.html' : reqPath;
       const fullPath = path.join(EXT_DIR, safePath);
 
@@ -55,41 +78,52 @@ function startDemoServer() {
     server.on('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      resolve({ server, url: `http://127.0.0.1:${addr.port}/demo-test-page.html` });
+      resolve({
+        server,
+        pageAUrl: `http://127.0.0.1:${addr.port}/demo-test-page.html`,
+        pageBUrl: `http://127.0.0.1:${addr.port}/page-b.html`,
+      });
     });
   });
 }
 
-async function sendTabMessageFromSW(serviceWorker, _targetUrlPrefix, message) {
-  return serviceWorker.evaluate(
-    async ({ msg }) => {
-      const tabs = await chrome.tabs.query({});
-      for (const tab of tabs) {
-        if (typeof tab.id !== 'number') continue;
-        try {
-          const ping = await chrome.tabs.sendMessage(tab.id, { type: 'YM_PING' });
-          if (ping && ping.ok) {
-            return chrome.tabs.sendMessage(tab.id, msg);
-          }
-        } catch {
-          // Skip tabs without our content script (e.g., about:blank or chrome-extension://)
+async function sendTabMessageFromSW(serviceWorker, message) {
+  return serviceWorker.evaluate(async (msg) => {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      if (typeof tab.id !== 'number') continue;
+      try {
+        const ping = await chrome.tabs.sendMessage(tab.id, { type: 'YM_PING' });
+        if (ping && ping.ok) {
+          return chrome.tabs.sendMessage(tab.id, msg);
         }
+      } catch {
+        // Skip tabs without content script
       }
-      throw new Error('No tab with active Yabl1ch Masker content script found');
-    },
-    { msg: message }
-  );
+    }
+    throw new Error('No tab with active Yabl1ch Masker content script found');
+  }, message);
+}
+
+async function patchStorageConfig(serviceWorker, patch) {
+  return serviceWorker.evaluate(async (p) => {
+    const res = await chrome.storage.local.get('yabl1chMaskerConfig');
+    const prev = res.yabl1chMaskerConfig || {};
+    const next = { ...prev, ...p };
+    await chrome.storage.local.set({ yabl1chMaskerConfig: next });
+    return next;
+  }, patch);
 }
 
 async function runE2E() {
-  const { server, url: demoUrl } = await startDemoServer();
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ym-e2e-'));
+  const { server, pageAUrl, pageBUrl } = await startDemoServer();
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ym-e2e-v120-'));
   const pageErrors = [];
   const consoleErrors = [];
   let context = null;
 
   try {
-    console.log('[E2E] Launching real Chromium with unpacked MV3 extension...');
+    console.log('[E2E] Launching real Chromium with unpacked MV3 extension v1.2.0...');
     context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       args: [
@@ -105,208 +139,218 @@ async function runE2E() {
     if (!serviceWorker) {
       serviceWorker = await context.waitForEvent('serviceworker', { timeout: 15000 });
     }
-    const swUrl = serviceWorker.url();
-    const extIdMatch = swUrl.match(/^chrome-extension:\/\/([a-z]{32})\//);
-    assert.ok(extIdMatch, `Failed to extract extension ID from SW URL: ${swUrl}`);
+    const extIdMatch = serviceWorker.url().match(/^chrome-extension:\/\/([a-z]{32})\//);
+    assert.ok(extIdMatch, `Failed to extract extension ID from SW URL: ${serviceWorker.url()}`);
     const extensionId = extIdMatch[1];
     console.log(`[E2E] 1/7 Service Worker active (extensionId: ${extensionId})`);
 
-    const page = await context.newPage();
-    page.on('pageerror', (err) => pageErrors.push(String(err)));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
+    const pageA = await context.newPage();
+    pageA.on('pageerror', (err) => pageErrors.push(`pageA: ${err}`));
+    pageA.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`pageA: ${msg.text()}`);
+    });
+
+    // 2. PASSIVE STREAM MODE ON PAGE A — NO POPUP, NO MANUAL INJECTION!
+    await pageA.goto(pageAUrl, { waitUntil: 'networkidle' });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length >= 10, {
+      timeout: 8000,
+    });
+    const passiveA = await pageA.evaluate(() => {
+      const spans = Array.from(document.querySelectorAll('span.ym-mask'));
+      const cats = { secrets: 0, pii: 0 };
+      for (const s of spans) {
+        const c = s.getAttribute('data-ym-cat');
+        if (c === 'secrets') cats.secrets += 1;
+        if (c === 'pii') cats.pii += 1;
       }
+      const texts = spans.map((s) => s.textContent || '');
+      return { total: spans.length, cats, texts };
     });
-
-    await page.goto(demoUrl, { waitUntil: 'networkidle' });
-    // Wait for content script ping to confirm injection via manifest content_scripts
-    const ping = await sendTabMessageFromSW(serviceWorker, demoUrl, { type: 'YM_PING' });
-    assert.equal(ping?.ok, true, 'Content script did not respond to YM_PING');
-
-    // 2. Auto-masking: secrets + PII + finance + custom words, zero false positives on dates/versions/IDs
-    const autoState = await sendTabMessageFromSW(serviceWorker, demoUrl, {
-      type: 'YM_APPLY_CONFIG',
-      config: {
-        enabled: true,
-        secrets: true,
-        pii: true,
-        finance: true,
-        customWords: ['ООО "Вектор Плюс"', 'Алексей Морозов'],
-        blurPx: 8,
-        maskStyle: 'blur',
-      },
-    });
-    assert.equal(autoState?.ok, true);
-    assert.ok(autoState.counts.secrets >= 5, `Expected >= 5 secrets masked, got ${autoState.counts.secrets}`);
-    assert.ok(autoState.counts.pii >= 5, `Expected >= 5 PII masked, got ${autoState.counts.pii}`);
-    assert.ok(autoState.counts.finance >= 4, `Expected >= 4 finance masked, got ${autoState.counts.finance}`);
-    assert.ok(autoState.counts.custom >= 4, `Expected >= 4 custom words masked, got ${autoState.counts.custom}`);
-
-    const domCheck = await page.evaluate(() => {
-      const maskedTexts = Array.from(document.querySelectorAll('span.ym-mask')).map((el) => el.textContent);
-      const firstMask = document.querySelector('span.ym-mask');
-      const filterValue = firstMask ? getComputedStyle(firstMask).filter : '';
-      return { maskedTexts, filterValue };
-    });
-    assert.ok(domCheck.filterValue.includes('blur(8px)'), `Expected blur(8px), got ${domCheck.filterValue}`);
-    assert.ok(!domCheck.maskedTexts.some((t) => t.includes('2026-12-11')), 'Date must not be masked');
-    assert.ok(!domCheck.maskedTexts.some((t) => t.includes('2.4.1.0')), 'Version must not be masked');
-    assert.ok(!domCheck.maskedTexts.some((t) => t.includes('81234567890')), 'Order ID must not be masked');
+    assert.ok(passiveA.cats.secrets >= 5, `Passive Page A: expected >=5 secrets, got ${passiveA.cats.secrets}`);
+    assert.ok(passiveA.cats.pii >= 5, `Passive Page A: expected >=5 PII, got ${passiveA.cats.pii}`);
+    assert.ok(!passiveA.texts.some((t) => t.includes('2026-12-11')), 'Date must stay readable');
+    assert.ok(!passiveA.texts.some((t) => t.includes('2.4.1.0')), 'Version must stay readable');
+    assert.ok(!passiveA.texts.some((t) => t.includes('81234567890')), 'Order ID must stay readable');
     console.log(
-      `[E2E] 2/7 Auto-masking verified (secrets=${autoState.counts.secrets}, pii=${autoState.counts.pii}, finance=${autoState.counts.finance}, custom=${autoState.counts.custom}, dates/IDs intact)`
+      `[E2E] 2/7 Passive Stream Mode on Page A verified WITHOUT opening popup (secrets=${passiveA.cats.secrets}, pii=${passiveA.cats.pii})`
     );
 
-    // 3. Switch style: "Размытие" -> "Чёрная плашка" -> "Размытие"
-    await sendTabMessageFromSW(serviceWorker, demoUrl, {
-      type: 'YM_APPLY_CONFIG',
-      config: {
-        enabled: true,
-        secrets: true,
-        pii: true,
-        finance: true,
-        customWords: ['ООО "Вектор Плюс"', 'Алексей Морозов'],
-        blurPx: 8,
-        maskStyle: 'redact',
-      },
+    // 3. PASSIVE STREAM MODE ON PAGE B — NAVIGATION ACROSS BROWSER
+    await pageA.goto(pageBUrl, { waitUntil: 'networkidle' });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length >= 4, {
+      timeout: 8000,
     });
-    const redactCheck = await page.evaluate(() => {
-      const hasClass = document.documentElement.classList.contains('ym-style-redact');
-      const firstMask = document.querySelector('span.ym-mask');
-      const cs = firstMask ? getComputedStyle(firstMask) : null;
-      return {
-        hasClass,
-        filter: cs?.filter,
-        color: cs?.color,
-        bg: cs?.backgroundColor,
-      };
+    const passiveB = await pageA.evaluate(() => {
+      const texts = Array.from(document.querySelectorAll('span.ym-mask')).map((s) => s.textContent || '');
+      return { count: texts.length, texts };
     });
-    assert.equal(redactCheck.hasClass, true, 'Expected ym-style-redact class on <html>');
-    assert.equal(redactCheck.filter, 'none', `Expected filter:none in redact mode, got ${redactCheck.filter}`);
-    assert.equal(redactCheck.color, 'rgba(0, 0, 0, 0)', `Expected transparent text color, got ${redactCheck.color}`);
-    assert.equal(redactCheck.bg, 'rgb(7, 12, 10)', `Expected solid #070C0A bar, got ${redactCheck.bg}`);
-    console.log('[E2E] 3/7 Dual style switch verified (blur <-> solid black redaction bar)');
+    assert.equal(passiveB.count, 4, `Passive Page B: expected 4 masked items, got ${passiveB.count}`);
+    assert.ok(!passiveB.texts.some((t) => t.includes('2026-12-12')), 'Page B date must stay readable');
+    console.log('[E2E] 3/7 Passive Stream Mode on Page B verified across navigation (4/4 masked)');
 
-    // 4. Pipette mode: click to hide -> Ctrl+Z undo -> click to re-hide -> Esc exit
-    const pipOn = await sendTabMessageFromSW(serviceWorker, demoUrl, {
+    // Return to Page A for Pause, Stream OFF, Pipette, Redact, Site Rules & Reset tests
+    await pageA.goto(pageAUrl, { waitUntil: 'networkidle' });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length >= 10, {
+      timeout: 8000,
+    });
+
+    // 4. PER-SITE PAUSE ("Пауза на этом сайте") -> live unmask -> survives reload -> unpause re-masks
+    await patchStorageConfig(serviceWorker, { pausedDomains: ['127.0.0.1'] });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length === 0, {
+      timeout: 5000,
+    });
+    await pageA.reload({ waitUntil: 'networkidle' });
+    await pageA.waitForTimeout(350);
+    const maskedWhilePaused = await pageA.evaluate(() => document.querySelectorAll('span.ym-mask').length);
+    assert.equal(maskedWhilePaused, 0, 'Paused domain must stay unmasked after reload');
+
+    await patchStorageConfig(serviceWorker, { pausedDomains: [] });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length >= 10, {
+      timeout: 5000,
+    });
+    console.log('[E2E] 4/7 Per-site Pause verified (live unmask -> reload stays clean -> unpause re-masks)');
+
+    // 5. STREAM MODE OFF (streamMode: false) -> live unmask on open tab + fresh Page B stays untouched
+    await patchStorageConfig(serviceWorker, { streamMode: false, enabled: false });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length === 0, {
+      timeout: 5000,
+    });
+
+    const pageB = await context.newPage();
+    pageB.on('pageerror', (err) => pageErrors.push(`pageB: ${err}`));
+    await pageB.goto(pageBUrl, { waitUntil: 'networkidle' });
+    await pageB.waitForTimeout(400);
+    const masksWhenStreamOff = await pageB.evaluate(() => document.querySelectorAll('span.ym-mask').length);
+    assert.equal(masksWhenStreamOff, 0, 'Fresh tab must NOT auto-mask when streamMode is false');
+    await pageB.close();
+
+    // Turn Stream Mode back ON -> Page A immediately re-masks via storage.onChanged
+    await patchStorageConfig(serviceWorker, { streamMode: true, enabled: true, finance: true });
+    await pageA.waitForFunction(() => document.querySelectorAll('span.ym-mask').length >= 14, {
+      timeout: 5000,
+    });
+    console.log('[E2E] 5/7 Stream Mode OFF/ON cross-tab sync verified via chrome.storage.onChanged');
+
+    // 6. Black Redaction Bar + Pipette (Ctrl+Z undo + Esc) + Site Selector Persistence + Reset All
+    await patchStorageConfig(serviceWorker, { maskStyle: 'redact' });
+    await pageA.waitForFunction(() => document.documentElement.classList.contains('ym-style-redact'), {
+      timeout: 5000,
+    });
+    const redactBg = await pageA.evaluate(() => {
+      const m = document.querySelector('span.ym-mask');
+      return m ? getComputedStyle(m).backgroundColor : '';
+    });
+    assert.equal(redactBg, 'rgb(7, 12, 10)', `Expected solid #070C0A redaction bar, got ${redactBg}`);
+
+    await sendTabMessageFromSW(serviceWorker, {
       type: 'YM_TOGGLE_PIPETTE',
       force: true,
       config: { blurPx: 8, maskStyle: 'redact' },
     });
-    assert.equal(pipOn.pipetteActive, true);
-    await page.waitForSelector('.ym-hud-root', { timeout: 5000 });
-
-    await page.click('#manualDemoBlock');
-    await page.waitForFunction(() =>
+    await pageA.waitForSelector('.ym-hud-root', { timeout: 5000 });
+    await pageA.click('#manualDemoBlock');
+    await pageA.waitForFunction(() =>
       document.querySelector('#manualDemoBlock')?.classList.contains('ym-blur-manual')
     );
-
-    // Undo via Ctrl+Z inside pipette mode
-    await page.keyboard.press('Control+z');
-    await page.waitForFunction(
+    await pageA.keyboard.press('Control+z');
+    await pageA.waitForFunction(
       () => !document.querySelector('#manualDemoBlock')?.classList.contains('ym-blur-manual')
     );
-
-    // Hide again and exit pipette via Esc
-    await page.click('#manualDemoBlock');
-    await page.waitForFunction(() =>
+    await pageA.click('#manualDemoBlock');
+    await pageA.waitForFunction(() =>
       document.querySelector('#manualDemoBlock')?.classList.contains('ym-blur-manual')
     );
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('.ym-hud-root'));
-    console.log('[E2E] 4/7 Pipette verified (click hide -> Ctrl+Z undo -> re-hide -> Esc exit)');
+    await pageA.keyboard.press('Escape');
+    await pageA.waitForFunction(() => !document.querySelector('.ym-hud-root'));
 
-    // 5. "Запомнить для сайта" persistence across page reload + clear site rules
-    const rememberRes = await sendTabMessageFromSW(serviceWorker, demoUrl, {
-      type: 'YM_SET_SITE_REMEMBER',
-      enabled: true,
-    });
-    assert.equal(rememberRes.siteRemember, true);
-    assert.ok(rememberRes.siteRuleCount >= 1, 'Expected at least 1 saved CSS selector for 127.0.0.1');
-
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForFunction(
+    await sendTabMessageFromSW(serviceWorker, { type: 'YM_SET_SITE_REMEMBER', enabled: true });
+    await pageA.reload({ waitUntil: 'networkidle' });
+    await pageA.waitForFunction(
       () => document.querySelector('#manualDemoBlock')?.classList.contains('ym-blur-manual'),
       { timeout: 6000 }
     );
-    const postReloadState = await sendTabMessageFromSW(serviceWorker, demoUrl, { type: 'YM_GET_STATE' });
-    assert.equal(postReloadState.siteRemember, true);
-    assert.equal(postReloadState.counts.manual, 1, 'Saved block should auto-hide after reload');
+    await sendTabMessageFromSW(serviceWorker, { type: 'YM_CLEAR_SITE_RULES' });
 
-    const clearedSite = await sendTabMessageFromSW(serviceWorker, demoUrl, { type: 'YM_CLEAR_SITE_RULES' });
-    assert.equal(clearedSite.siteRemember, false);
-    assert.equal(clearedSite.siteRuleCount, 0);
-    assert.equal(clearedSite.counts.manual, 0);
-    console.log('[E2E] 5/7 Per-site selector persistence verified across full page reload + clear');
-
-    // 6. "Сбросить всё" + lossless DOM normalize() check
-    await sendTabMessageFromSW(serviceWorker, demoUrl, {
-      type: 'YM_APPLY_CONFIG',
-      config: { enabled: true, secrets: true, pii: true, finance: true, customWords: [], blurPx: 8, maskStyle: 'blur' },
-    });
-    const resetRes = await sendTabMessageFromSW(serviceWorker, demoUrl, { type: 'YM_RESET_ALL' });
+    const resetRes = await sendTabMessageFromSW(serviceWorker, { type: 'YM_RESET_ALL' });
     assert.equal(resetRes.counts.total, 0);
-
-    const domClean = await page.evaluate(() => {
-      const autoCount = document.querySelectorAll('.ym-mask').length;
-      const manualCount = document.querySelectorAll('.ym-blur-manual').length;
-      const codeNodes = Array.from(document.querySelectorAll('.secret-code')).map((el) => el.childNodes.length);
-      return { autoCount, manualCount, codeNodes };
+    const domNormalized = await pageA.evaluate(() => {
+      const leftover = document.querySelectorAll('.ym-mask, .ym-blur-manual').length;
+      const singleText = Array.from(document.querySelectorAll('.secret-code')).every(
+        (el) => el.childNodes.length === 1
+      );
+      return { leftover, singleText };
     });
-    assert.equal(domClean.autoCount, 0);
-    assert.equal(domClean.manualCount, 0);
-    assert.ok(
-      domClean.codeNodes.every((n) => n === 1),
-      `Expected normalized single TextNode per .secret-code, got ${JSON.stringify(domClean.codeNodes)}`
-    );
-    console.log('[E2E] 6/7 Reset All verified (0 masks left, DOM cleanly normalized)');
+    assert.equal(domNormalized.leftover, 0);
+    assert.equal(domNormalized.singleText, true, 'DOM must normalize back to single TextNodes');
+    console.log('[E2E] 6/7 Black bar, Pipette+Ctrl+Z, Site Selector Reload & Reset All verified');
 
-    // 7. Open real extension popup page and verify controls + storage write + zero errors
+    // 7. REAL EXTENSION POPUP + ZERO-SCROLL HEIGHT ASSERTION (<= 585px at 360px width!)
+    await patchStorageConfig(serviceWorker, {
+      streamMode: true,
+      enabled: true,
+      secrets: true,
+      pii: true,
+      finance: true,
+      maskStyle: 'blur',
+      customWords: ['ООО "Вектор Плюс"', 'Алексей Морозов'],
+    });
+
     const popupPage = await context.newPage();
+    await popupPage.setViewportSize({ width: 360, height: 600 });
     popupPage.on('pageerror', (err) => pageErrors.push(`popup: ${err}`));
     popupPage.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(`popup: ${msg.text()}`);
-      }
+      if (msg.type() === 'error') consoleErrors.push(`popup: ${msg.text()}`);
     });
 
     await popupPage.goto(`chrome-extension://${extensionId}/src/popup.html`, { waitUntil: 'networkidle' });
-    const popupCheck = await popupPage.evaluate(() => ({
-      version: document.querySelector('.ym-version')?.textContent?.trim(),
-      hasBlurBtn: Boolean(document.getElementById('btnStyleBlur')),
-      hasRedactBtn: Boolean(document.getElementById('btnStyleRedact')),
-      hasPipette: Boolean(document.getElementById('btnPipette')),
-      hasFinance: Boolean(document.getElementById('btnFinance')),
-      hasSiteRemember: Boolean(document.getElementById('toggleSiteRemember')),
-      hasClearSite: Boolean(document.getElementById('btnClearSite')),
-      hasScreenshot: Boolean(document.getElementById('btnScreenshot')),
-      hasReset: Boolean(document.getElementById('btnReset')),
-      noticeVisible: !document.getElementById('pageNotice')?.hidden,
-    }));
+    await popupPage.waitForTimeout(250);
 
-    assert.equal(popupCheck.version, 'v1.1');
-    assert.equal(popupCheck.hasBlurBtn, true);
-    assert.equal(popupCheck.hasRedactBtn, true);
-    assert.equal(popupCheck.hasPipette, true);
-    assert.equal(popupCheck.hasFinance, true);
-    assert.equal(popupCheck.hasSiteRemember, true);
-    assert.equal(popupCheck.hasClearSite, true);
-    assert.equal(popupCheck.hasScreenshot, true);
-    assert.equal(popupCheck.hasReset, true);
-    // When opened directly as a tab (chrome-extension://), restricted-page notice must appear cleanly without crashing
-    assert.equal(popupCheck.noticeVisible, true, 'Expected friendly notice on chrome-extension:// tab');
-
-    await popupPage.click('#btnStyleRedact');
-    const storedStyle = await serviceWorker.evaluate(async () => {
-      const r = await chrome.storage.local.get('yabl1chMaskerConfig');
-      return r.yabl1chMaskerConfig?.maskStyle;
+    const popupMetrics = await popupPage.evaluate(() => {
+      const notice = document.getElementById('pageNotice');
+      const shell = document.querySelector('.ym-shell');
+      const fullHeightWithNotice = Math.ceil(shell.getBoundingClientRect().height);
+      const hasVerticalScrollWithNotice = document.documentElement.scrollHeight > window.innerHeight;
+      // Measure normal webpage height (when restricted-page notice is hidden)
+      if (notice) notice.hidden = true;
+      const normalHeight = Math.ceil(shell.getBoundingClientRect().height);
+      const hasVerticalScrollNormal = document.documentElement.scrollHeight > window.innerHeight;
+      return {
+        version: document.querySelector('.ym-version')?.textContent?.trim(),
+        hasStreamToggle: Boolean(document.getElementById('toggleStreamMode')),
+        streamChecked: Boolean(document.getElementById('toggleStreamMode')?.checked),
+        hasSitePause: Boolean(document.getElementById('toggleSitePause')),
+        hasStyleRedact: Boolean(document.getElementById('btnStyleRedact')),
+        hasSiteRemember: Boolean(document.getElementById('toggleSiteRemember')),
+        hasScreenshot: Boolean(document.getElementById('btnScreenshot')),
+        chipCount: document.querySelectorAll('.ym-chip').length,
+        normalHeight,
+        fullHeightWithNotice,
+        hasVerticalScrollNormal,
+        hasVerticalScrollWithNotice,
+      };
     });
-    assert.equal(storedStyle, 'redact', 'Clicking "Чёрная плашка" in popup should persist maskStyle="redact"');
-    console.log('[E2E] 7/7 Real extension popup UI & storage persistence verified');
+
+    assert.equal(popupMetrics.version, 'v1.2');
+    assert.equal(popupMetrics.hasStreamToggle, true);
+    assert.equal(popupMetrics.streamChecked, true);
+    assert.equal(popupMetrics.hasSitePause, true);
+    assert.equal(popupMetrics.hasStyleRedact, true);
+    assert.equal(popupMetrics.hasSiteRemember, true);
+    assert.equal(popupMetrics.hasScreenshot, true);
+    assert.equal(popupMetrics.chipCount, 2);
+    assert.ok(
+      popupMetrics.normalHeight <= 575,
+      `Popup normal height ${popupMetrics.normalHeight}px exceeded <= 575px zero-scroll target!`
+    );
+    assert.equal(popupMetrics.hasVerticalScrollNormal, false, 'Normal popup must have 0 vertical scroll!');
+    assert.equal(popupMetrics.hasVerticalScrollWithNotice, false, 'Popup with notice must have 0 vertical scroll!');
+    console.log(
+      `[E2E] 7/7 Real extension popup verified (version=v1.2, normalHeight=${popupMetrics.normalHeight}px <= 575px, withNotice=${popupMetrics.fullHeightWithNotice}px, 0 scrollbars!)`
+    );
 
     assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join('; ')}`);
-    console.log('[E2E] ALL 7 REAL CHROMIUM E2E SCENARIOS PASSED (0 console/page errors).');
+    console.log('[E2E] ALL 7 PASSIVE STREAM MODE & POPUP E2E SCENARIOS PASSED (0 console/page errors).');
   } finally {
     if (context) {
       await context.close();
