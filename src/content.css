@@ -1,9 +1,10 @@
-/* Yabl1ch Masker — Injected Page Styles (Isolated ym-* prefix) */
+/* Yabl1ch Masker v1.1.0 — Injected Page Styles (Isolated ym-* prefix) */
 
 :root {
   --ym-blur-px: 8px;
 }
 
+/* Mode 1: Smooth Blur (default) */
 .ym-mask {
   display: inline;
   filter: blur(var(--ym-blur-px, 8px)) !important;
@@ -20,6 +21,46 @@
   transition: filter 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
+/* Mode 2: Solid Opaque Black Redaction Bar (impossible to deblur) */
+html.ym-style-redact .ym-mask {
+  filter: none !important;
+  -webkit-filter: none !important;
+  background-color: #070C0A !important;
+  background-image: none !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  caret-color: transparent !important;
+  border-radius: 4px !important;
+  padding: 0 3px !important;
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.30) !important;
+  user-select: none !important;
+}
+
+html.ym-style-redact .ym-blur-manual {
+  filter: none !important;
+  -webkit-filter: none !important;
+  background-color: #070C0A !important;
+  background-image: none !important;
+  color: transparent !important;
+  text-shadow: none !important;
+  border-radius: 6px !important;
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.32) !important;
+  user-select: none !important;
+}
+
+html.ym-style-redact .ym-blur-manual * {
+  visibility: hidden !important;
+}
+
+html.ym-style-redact img.ym-blur-manual,
+html.ym-style-redact svg.ym-blur-manual,
+html.ym-style-redact canvas.ym-blur-manual,
+html.ym-style-redact video.ym-blur-manual {
+  filter: brightness(0) !important;
+  -webkit-filter: brightness(0) !important;
+}
+
+/* Pipette Hover Highlight */
 .ym-pipette-hover {
   outline: 2px solid #4ADE80 !important;
   outline-offset: 2px !important;
@@ -34,7 +75,9 @@ html.ym-pipette-active * {
 }
 
 html.ym-pipette-active .ym-hud-root,
-html.ym-pipette-active .ym-hud-root * {
+html.ym-pipette-active .ym-hud-root *,
+html.ym-pipette-active .ym-toast-root,
+html.ym-pipette-active .ym-toast-root * {
   cursor: default !important;
 }
 
@@ -51,10 +94,10 @@ html.ym-pipette-active .ym-hud-close {
   z-index: 2147483647 !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 10px !important;
-  padding: 10px 14px 10px 14px !important;
+  gap: 9px !important;
+  padding: 9px 13px !important;
   border-radius: 9999px !important;
-  background: rgba(6, 16, 12, 0.88) !important;
+  background: rgba(6, 16, 12, 0.90) !important;
   backdrop-filter: blur(24px) saturate(160%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
   border: 1.5px solid rgba(74, 222, 128, 0.45) !important;
@@ -64,12 +107,37 @@ html.ym-pipette-active .ym-hud-close {
     inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
   color: #ECFDF5 !important;
   font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif !important;
-  font-size: 13px !important;
+  font-size: 12.5px !important;
   line-height: 1.2 !important;
   letter-spacing: -0.01em !important;
   pointer-events: auto !important;
   user-select: none !important;
   animation: ymHudIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+}
+
+/* Transient Toast for Context Menu / Shortcuts / Undo */
+.ym-toast-root {
+  position: fixed !important;
+  right: 20px !important;
+  bottom: 22px !important;
+  z-index: 2147483647 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 9px 14px !important;
+  border-radius: 9999px !important;
+  background: rgba(6, 16, 12, 0.92) !important;
+  backdrop-filter: blur(20px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+  border: 1.5px solid rgba(74, 222, 128, 0.45) !important;
+  box-shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.7), 0 0 20px rgba(74, 222, 128, 0.2) !important;
+  color: #ECFDF5 !important;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  animation: ymToastIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
 }
 
 @keyframes ymHudIn {
@@ -82,6 +150,17 @@ html.ym-pipette-active .ym-hud-close {
     opacity: 1;
     filter: blur(0);
     transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes ymToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -150,8 +229,9 @@ html.ym-pipette-active .ym-hud-close {
   transform: scale(1.06) !important;
 }
 
-/* Clean screenshot mode hides pipette outlines and floating HUD */
-html.ym-screenshot-mode .ym-hud-root {
+/* Clean screenshot mode hides pipette outlines, HUD, and toasts */
+html.ym-screenshot-mode .ym-hud-root,
+html.ym-screenshot-mode .ym-toast-root {
   display: none !important;
 }
 
@@ -164,7 +244,8 @@ html.ym-screenshot-mode .ym-pipette-hover {
   .ym-mask,
   .ym-blur-manual,
   .ym-pipette-hover,
-  .ym-hud-root {
+  .ym-hud-root,
+  .ym-toast-root {
     transition: none !important;
     animation: none !important;
   }

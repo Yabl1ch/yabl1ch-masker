@@ -1,7 +1,9 @@
 /**
- * Yabl1ch Masker — Content Script
+ * Yabl1ch Masker v1.1.0 — Content Script
  * Safe TreeWalker text-node masking, lossless DOM restoration,
- * Click-to-Blur pipette mode (Alt+Shift+B / Esc), and SPA MutationObserver.
+ * Dual masking style (blur / black redaction bar),
+ * Click-to-Blur pipette with Ctrl+Z undo & Esc exit,
+ * Context menu element hiding, and per-site persistent CSS selectors.
  */
 
 (function initYabl1chMaskerContent() {
@@ -15,6 +17,9 @@
     console.error('[Yabl1ch Masker] Detector engine is not loaded.');
     return;
   }
+
+  const STORAGE_KEY = 'yabl1chMaskerConfig';
+  const SITE_RULES_KEY = 'yabl1chMaskerSiteRules';
 
   const FORBIDDEN_TAGS = new Set([
     'SCRIPT',
@@ -37,19 +42,26 @@
 
   const state = {
     config: {
-      enabled: true,
+      enabled: false,
       secrets: true,
       pii: true,
       finance: false,
       customWords: [],
       blurPx: 8,
+      maskStyle: 'blur',
     },
     pipetteActive: false,
     hoveredElement: null,
+    lastContextTarget: null,
     hudElement: null,
+    toastElement: null,
+    toastTimer: null,
     isMutating: false,
     observer: null,
     observerTimer: null,
+    manualHistory: [],
+    siteRemember: false,
+    siteSelectors: [],
     counts: {
       secrets: 0,
       pii: 0,
@@ -60,9 +72,26 @@
     },
   };
 
+  function getSiteKey() {
+    if (window.location && window.location.hostname) {
+      return window.location.hostname.toLowerCase();
+    }
+    return 'local-file';
+  }
+
+  function hasChromeStorage() {
+    return typeof chrome !== 'undefined' && Boolean(chrome.storage?.local);
+  }
+
   function setBlurStrength(px) {
     const safePx = Math.min(20, Math.max(4, Number(px) || 8));
     document.documentElement.style.setProperty('--ym-blur-px', `${safePx}px`);
+  }
+
+  function setMaskStyle(style) {
+    const mode = style === 'redact' ? 'redact' : 'blur';
+    state.config.maskStyle = mode;
+    document.documentElement.classList.toggle('ym-style-redact', mode === 'redact');
   }
 
   function isForbiddenElement(el) {
@@ -75,10 +104,45 @@
     if (el.isContentEditable) {
       return true;
     }
-    if (el.closest('.ym-mask, .ym-hud-root')) {
+    if (el.closest('.ym-mask, .ym-hud-root, .ym-toast-root')) {
       return true;
     }
     return false;
+  }
+
+  function showToast(message) {
+    if (!message || !document.documentElement) {
+      return;
+    }
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    if (!state.toastElement || !state.toastElement.isConnected) {
+      const toast = document.createElement('div');
+      toast.className = 'ym-toast-root';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+
+      const dot = document.createElement('span');
+      dot.className = 'ym-hud-dot';
+      const label = document.createElement('span');
+      label.className = 'ym-toast-text';
+      toast.append(dot, label);
+      document.documentElement.appendChild(toast);
+      state.toastElement = toast;
+    }
+    const textEl = state.toastElement.querySelector('.ym-toast-text');
+    if (textEl) {
+      textEl.textContent = message;
+    }
+    state.toastTimer = setTimeout(() => {
+      if (state.toastElement) {
+        state.toastElement.remove();
+        state.toastElement = null;
+      }
+      state.toastTimer = null;
+    }, 2400);
   }
 
   function recomputeCounts() {
@@ -118,9 +182,238 @@
     }
   }
 
-  /**
-   * Restores all auto-masked spans back into plain text nodes and normalizes parents.
-   */
+  /* ========================================================================
+   * Stable CSS Selector Builder & Per-Site Persistence ("Запомнить для сайта")
+   * ====================================================================== */
+
+  function getNthOfType(el) {
+    let index = 1;
+    let sibling = el.previousElementSibling;
+    while (sibling) {
+      if (sibling.tagName === el.tagName) {
+        index += 1;
+      }
+      sibling = sibling.previousElementSibling;
+    }
+    return index;
+  }
+
+  function buildStableSelector(element) {
+    if (!element || element.nodeType !== Node.ELEMENT_NODE) {
+      return '';
+    }
+
+    const chain = [];
+    let current = element;
+    let depth = 0;
+
+    while (current && current.nodeType === Node.ELEMENT_NODE && depth < 6) {
+      const tag = current.tagName.toLowerCase();
+      if (tag === 'html' || tag === 'body') {
+        break;
+      }
+
+      const id = current.id || '';
+      const testId =
+        current.getAttribute('data-testid') ||
+        current.getAttribute('data-test') ||
+        current.getAttribute('data-qa') ||
+        '';
+      const classes = Array.from(current.classList || []);
+
+      chain.push({
+        tag,
+        id,
+        testId,
+        classes,
+        nthOfType: getNthOfType(current),
+      });
+
+      const candidate = detectors.buildSelectorFromChain(chain);
+      if (candidate && detectors.isSafeSelectorString(candidate)) {
+        try {
+          const matched = document.querySelectorAll(candidate);
+          if (matched.length === 1 && matched[0] === element) {
+            return candidate;
+          }
+        } catch (err) {
+          console.debug('[Yabl1ch Masker] Selector validation retry:', err?.message);
+        }
+      }
+
+      current = current.parentElement;
+      depth += 1;
+    }
+
+    const fallback = detectors.buildSelectorFromChain(chain);
+    if (fallback && detectors.isSafeSelectorString(fallback)) {
+      try {
+        const matched = document.querySelectorAll(fallback);
+        if (matched.length > 0 && Array.from(matched).includes(element)) {
+          return fallback;
+        }
+      } catch (err) {
+        console.warn('[Yabl1ch Masker] Fallback selector invalid:', err?.message);
+      }
+    }
+    return '';
+  }
+
+  async function loadAllSiteRules() {
+    if (!hasChromeStorage()) {
+      return {};
+    }
+    const res = await chrome.storage.local.get(SITE_RULES_KEY);
+    const rules = res[SITE_RULES_KEY];
+    return rules && typeof rules === 'object' ? rules : {};
+  }
+
+  async function saveSiteRuleForCurrentHost(enabled, selectors) {
+    const cleanSelectors = Array.from(
+      new Set(
+        (selectors || []).filter(
+          (sel) => typeof sel === 'string' && detectors.isSafeSelectorString(sel)
+        )
+      )
+    );
+    state.siteRemember = Boolean(enabled);
+    state.siteSelectors = cleanSelectors;
+
+    if (!hasChromeStorage()) {
+      return;
+    }
+    const siteKey = getSiteKey();
+    const allRules = await loadAllSiteRules();
+    if (!state.siteRemember && cleanSelectors.length === 0) {
+      delete allRules[siteKey];
+    } else {
+      allRules[siteKey] = {
+        enabled: state.siteRemember,
+        selectors: cleanSelectors,
+        updatedAt: Date.now(),
+      };
+    }
+    await chrome.storage.local.set({ [SITE_RULES_KEY]: allRules });
+  }
+
+  async function syncManualElementsToSiteRules() {
+    if (!state.siteRemember) {
+      return;
+    }
+    const manualNodes = Array.from(document.querySelectorAll('.ym-blur-manual'));
+    const selectors = [...state.siteSelectors];
+    const currentSet = new Set();
+
+    for (const el of manualNodes) {
+      let sel = el.getAttribute('data-ym-selector') || '';
+      if (!sel) {
+        sel = buildStableSelector(el);
+        if (sel) {
+          el.setAttribute('data-ym-selector', sel);
+        }
+      }
+      if (sel) {
+        currentSet.add(sel);
+      }
+    }
+
+    // Keep selectors whose elements are currently hidden (or not yet mounted in SPA)
+    const nextSelectors = [];
+    for (const sel of selectors) {
+      if (currentSet.has(sel)) {
+        nextSelectors.push(sel);
+        continue;
+      }
+      try {
+        const present = document.querySelector(sel);
+        if (!present) {
+          // Element may exist on another route of the same domain — preserve it
+          nextSelectors.push(sel);
+        }
+      } catch (err) {
+        console.debug('[Yabl1ch Masker] Dropping invalid stored selector:', sel, err?.message);
+      }
+    }
+    for (const sel of currentSet) {
+      if (!nextSelectors.includes(sel)) {
+        nextSelectors.push(sel);
+      }
+    }
+
+    await saveSiteRuleForCurrentHost(true, nextSelectors);
+  }
+
+  function applyStoredSiteSelectors(selectors) {
+    let applied = 0;
+    for (const selector of selectors) {
+      if (!detectors.isSafeSelectorString(selector)) {
+        continue;
+      }
+      try {
+        const nodes = document.querySelectorAll(selector);
+        for (const el of nodes) {
+          if (el === document.documentElement || el === document.body) {
+            continue;
+          }
+          el.classList.add('ym-blur-manual');
+          el.setAttribute('data-ym-selector', selector);
+          applied += 1;
+        }
+      } catch (err) {
+        console.warn('[Yabl1ch Masker] Failed to apply stored selector:', selector, err?.message);
+      }
+    }
+    return applied;
+  }
+
+  async function restoreSiteRulesOnStartup() {
+    if (!hasChromeStorage()) {
+      return;
+    }
+    try {
+      const [rulesRes, cfgRes] = await Promise.all([
+        chrome.storage.local.get(SITE_RULES_KEY),
+        chrome.storage.local.get(STORAGE_KEY),
+      ]);
+
+      const cfg = cfgRes[STORAGE_KEY];
+      if (cfg && typeof cfg === 'object') {
+        setBlurStrength(cfg.blurPx);
+        setMaskStyle(cfg.maskStyle);
+      }
+
+      const siteKey = getSiteKey();
+      const allRules = rulesRes[SITE_RULES_KEY] || {};
+      const rule = allRules[siteKey];
+      if (!rule || !rule.enabled || !Array.isArray(rule.selectors) || rule.selectors.length === 0) {
+        return;
+      }
+
+      state.siteRemember = true;
+      state.siteSelectors = rule.selectors.filter((s) => detectors.isSafeSelectorString(s));
+
+      applyStoredSiteSelectors(state.siteSelectors);
+      recomputeCounts();
+
+      // Secondary pass for SPA widgets mounted shortly after document_idle
+      setTimeout(() => {
+        if (!state.siteRemember || state.siteSelectors.length === 0) {
+          return;
+        }
+        const added = applyStoredSiteSelectors(state.siteSelectors);
+        if (added > 0) {
+          recomputeCounts();
+        }
+      }, 450);
+    } catch (err) {
+      console.error('[Yabl1ch Masker] Startup site rule restoration failed:', err);
+    }
+  }
+
+  /* ========================================================================
+   * Auto Text-Node Masking & Lossless DOM Restoration
+   * ====================================================================== */
+
   function clearAutoMasks() {
     state.isMutating = true;
     try {
@@ -203,9 +496,6 @@
     parent.replaceChild(fragment, textNode);
   }
 
-  /**
-   * Batches DOM replacements with requestAnimationFrame to keep large pages responsive.
-   */
   async function scanAndMaskRoot(rootNode, config) {
     const hasAnyRule =
       Boolean(config.enabled) &&
@@ -261,9 +551,11 @@
       customWords: Array.isArray(nextConfig.customWords)
         ? nextConfig.customWords
         : state.config.customWords,
+      maskStyle: nextConfig.maskStyle === 'redact' ? 'redact' : (nextConfig.maskStyle === 'blur' ? 'blur' : state.config.maskStyle),
     };
 
     setBlurStrength(state.config.blurPx);
+    setMaskStyle(state.config.maskStyle);
     clearAutoMasks();
 
     if (state.config.enabled && document.body) {
@@ -287,7 +579,11 @@
       }
       let hasRelevantChange = false;
       for (const m of mutations) {
-        if (m.target && m.target.nodeType === Node.ELEMENT_NODE && m.target.closest('.ym-hud-root')) {
+        if (
+          m.target &&
+          m.target.nodeType === Node.ELEMENT_NODE &&
+          m.target.closest('.ym-hud-root, .ym-toast-root')
+        ) {
           continue;
         }
         if (m.type === 'childList' && m.addedNodes.length > 0) {
@@ -338,8 +634,51 @@
   }
 
   /* ========================================================================
-   * Click-to-Blur Pipette Mode (Alt+Shift+B / Esc)
+   * Manual Element Hide / Undo (Ctrl+Z) / Context Menu / Pipette Mode
    * ====================================================================== */
+
+  async function toggleManualMaskOnElement(target, forceAdd = null) {
+    if (!target || target === document.documentElement || target === document.body) {
+      return false;
+    }
+
+    const currentlyHidden = target.classList.contains('ym-blur-manual');
+    const shouldHide = typeof forceAdd === 'boolean' ? forceAdd : !currentlyHidden;
+
+    if (shouldHide) {
+      target.classList.add('ym-blur-manual');
+      const selector = target.getAttribute('data-ym-selector') || buildStableSelector(target);
+      if (selector) {
+        target.setAttribute('data-ym-selector', selector);
+      }
+      state.manualHistory.push({ element: target, selector });
+    } else {
+      target.classList.remove('ym-blur-manual');
+      state.manualHistory = state.manualHistory.filter((item) => item.element !== target);
+    }
+
+    recomputeCounts();
+    if (state.siteRemember) {
+      await syncManualElementsToSiteRules();
+    }
+    return shouldHide;
+  }
+
+  async function undoLastManualMask() {
+    while (state.manualHistory.length > 0) {
+      const last = state.manualHistory.pop();
+      if (last && last.element && last.element.isConnected && last.element.classList.contains('ym-blur-manual')) {
+        last.element.classList.remove('ym-blur-manual');
+        recomputeCounts();
+        if (state.siteRemember) {
+          await syncManualElementsToSiteRules();
+        }
+        showToast('Последнее скрытие отменено');
+        return true;
+      }
+    }
+    return false;
+  }
 
   function clearPipetteHover() {
     if (state.hoveredElement) {
@@ -367,16 +706,20 @@
 
     const hint = document.createElement('span');
     hint.className = 'ym-hud-hint';
-    hint.textContent = 'Клик — скрыть или вернуть блок';
+    hint.textContent = 'Клик — скрыть блок';
 
     const badge = document.createElement('span');
     badge.className = 'ym-hud-badge';
     badge.id = 'ym-hud-count';
     badge.textContent = `Блоков: ${state.counts.manual}`;
 
-    const kbd = document.createElement('span');
-    kbd.className = 'ym-hud-kbd';
-    kbd.textContent = 'Esc';
+    const kbdUndo = document.createElement('span');
+    kbdUndo.className = 'ym-hud-kbd';
+    kbdUndo.textContent = 'Ctrl+Z';
+
+    const kbdEsc = document.createElement('span');
+    kbdEsc.className = 'ym-hud-kbd';
+    kbdEsc.textContent = 'Esc';
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -390,7 +733,7 @@
       disablePipette();
     });
 
-    hud.append(dot, title, hint, badge, kbd, closeBtn);
+    hud.append(dot, title, hint, badge, kbdUndo, kbdEsc, closeBtn);
     document.documentElement.appendChild(hud);
     state.hudElement = hud;
     return hud;
@@ -417,7 +760,7 @@
     if (!rawTarget || rawTarget.nodeType !== Node.ELEMENT_NODE) {
       return null;
     }
-    if (rawTarget.closest('.ym-hud-root')) {
+    if (rawTarget.closest('.ym-hud-root, .ym-toast-root')) {
       return null;
     }
     if (rawTarget === document.documentElement || rawTarget === document.body) {
@@ -466,8 +809,9 @@
     event.stopPropagation();
     event.stopImmediatePropagation();
 
-    target.classList.toggle('ym-blur-manual');
-    recomputeCounts();
+    toggleManualMaskOnElement(target).catch((err) => {
+      console.error('[Yabl1ch Masker] Pipette click toggle failed:', err);
+    });
   }
 
   function handlePipetteKeyDown(event) {
@@ -478,6 +822,14 @@
       event.preventDefault();
       event.stopPropagation();
       disablePipette();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      event.stopPropagation();
+      undoLastManualMask().catch((err) => {
+        console.error('[Yabl1ch Masker] Pipette Ctrl+Z undo failed:', err);
+      });
     }
   }
 
@@ -512,7 +864,15 @@
     const manualNodes = document.querySelectorAll('.ym-blur-manual');
     for (const node of manualNodes) {
       node.classList.remove('ym-blur-manual');
+      node.removeAttribute('data-ym-selector');
     }
+    state.manualHistory = [];
+  }
+
+  async function clearSiteRules() {
+    clearManualBlurs();
+    await saveSiteRuleForCurrentHost(false, []);
+    return getPublicState();
   }
 
   function resetAll() {
@@ -535,7 +895,10 @@
     const counts = recomputeCounts();
     return {
       ok: true,
+      hostname: getSiteKey(),
       pipetteActive: state.pipetteActive,
+      siteRemember: state.siteRemember,
+      siteRuleCount: state.siteSelectors.length,
       config: { ...state.config },
       counts,
     };
@@ -549,16 +912,62 @@
     });
   }
 
-  // Expose helper API for local demo preview & automated testing
+  // Track last right-clicked target for Chrome context menu action
+  document.addEventListener(
+    'contextmenu',
+    (event) => {
+      const target = resolvePipetteTarget(event.target);
+      if (target) {
+        state.lastContextTarget = target;
+      }
+    },
+    true
+  );
+
+  // Global Ctrl+Z undo when user is not inside an editable input and has recent manual hides
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (state.pipetteActive || state.manualHistory.length === 0) {
+        return;
+      }
+      const active = document.activeElement;
+      if (
+        active &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      ) {
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        undoLastManualMask().catch((err) => {
+          console.error('[Yabl1ch Masker] Global Ctrl+Z undo failed:', err);
+        });
+      }
+    },
+    true
+  );
+
+  // Expose helper API for automated E2E & local demo verification
   globalThis.__Yabl1chMaskerAPI = {
     applyConfig,
+    setMaskStyle,
     enablePipette,
     disablePipette,
+    toggleManualMaskOnElement,
+    undoLastManualMask,
+    clearSiteRules,
+    saveSiteRuleForCurrentHost,
+    syncManualElementsToSiteRules,
+    buildStableSelector,
     resetAll,
     getPublicState,
     clearAutoMasks,
     clearManualBlurs,
   };
+
+  // Auto-restore saved per-site rules on page load (zero scanning if site has no saved rules)
+  restoreSiteRulesOnStartup();
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -580,6 +989,9 @@
         (async () => {
           try {
             const nextState = await applyConfig(message.config || {});
+            if (message.toast) {
+              showToast(message.toast);
+            }
             sendResponse(nextState);
           } catch (err) {
             console.error('[Yabl1ch Masker] Apply config failed:', err);
@@ -592,8 +1004,9 @@
       if (message.type === 'YM_TOGGLE_PIPETTE') {
         (async () => {
           try {
-            if (message.config && typeof message.config.blurPx === 'number') {
+            if (message.config) {
               setBlurStrength(message.config.blurPx);
+              setMaskStyle(message.config.maskStyle);
             }
             if (typeof message.force === 'boolean') {
               if (message.force) {
@@ -609,6 +1022,80 @@
             sendResponse(getPublicState());
           } catch (err) {
             console.error('[Yabl1ch Masker] Toggle pipette failed:', err);
+            sendResponse({ ok: false, error: err.message });
+          }
+        })();
+        return true;
+      }
+
+      if (message.type === 'YM_MASK_CONTEXT_TARGET') {
+        (async () => {
+          try {
+            if (message.config) {
+              setBlurStrength(message.config.blurPx);
+              setMaskStyle(message.config.maskStyle);
+            }
+            const target = state.lastContextTarget;
+            if (!target || !target.isConnected) {
+              showToast('Не удалось определить элемент для скрытия');
+              sendResponse(getPublicState());
+              return;
+            }
+            const hidden = await toggleManualMaskOnElement(target, true);
+            if (hidden) {
+              showToast('Элемент скрыт · Ctrl+Z для отмены');
+            }
+            sendResponse(getPublicState());
+          } catch (err) {
+            console.error('[Yabl1ch Masker] Context target mask failed:', err);
+            sendResponse({ ok: false, error: err.message });
+          }
+        })();
+        return true;
+      }
+
+      if (message.type === 'YM_UNDO_LAST_MANUAL') {
+        (async () => {
+          try {
+            await undoLastManualMask();
+            sendResponse(getPublicState());
+          } catch (err) {
+            console.error('[Yabl1ch Masker] Undo manual failed:', err);
+            sendResponse({ ok: false, error: err.message });
+          }
+        })();
+        return true;
+      }
+
+      if (message.type === 'YM_SET_SITE_REMEMBER') {
+        (async () => {
+          try {
+            const enable = Boolean(message.enabled);
+            state.siteRemember = enable;
+            if (enable) {
+              await syncManualElementsToSiteRules();
+              showToast(`Правила сохранены для ${getSiteKey()}`);
+            } else {
+              await saveSiteRuleForCurrentHost(false, state.siteSelectors);
+              showToast(`Автоприменение для ${getSiteKey()} выключено`);
+            }
+            sendResponse(getPublicState());
+          } catch (err) {
+            console.error('[Yabl1ch Masker] Set site remember failed:', err);
+            sendResponse({ ok: false, error: err.message });
+          }
+        })();
+        return true;
+      }
+
+      if (message.type === 'YM_CLEAR_SITE_RULES') {
+        (async () => {
+          try {
+            const nextState = await clearSiteRules();
+            showToast(`Правила для ${getSiteKey()} очищены`);
+            sendResponse(nextState);
+          } catch (err) {
+            console.error('[Yabl1ch Masker] Clear site rules failed:', err);
             sendResponse({ ok: false, error: err.message });
           }
         })();

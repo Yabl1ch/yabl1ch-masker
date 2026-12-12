@@ -1,0 +1,13 @@
+{
+  "name": "yabl1ch-masker",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Local Chrome MV3 privacy extension for screenshots and screen recordings",
+  "scripts": {
+    "test": "node --test tests/detectors.test.mjs",
+    "test:e2e": "node tests/e2e_extension.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.52.0"
+  }
+}

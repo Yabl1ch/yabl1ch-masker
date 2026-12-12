@@ -288,7 +288,7 @@
 
     <div class="user-chip" id="clientHeaderChip">
       <span class="avatar">АМ</span>
-      <span>Алексей Морозов · ООО «Вектор Плюс»</span>
+      <span>Алексей Морозов · ООО "Вектор Плюс"</span>
     </div>
   </header>
 
@@ -296,7 +296,7 @@
     <div class="page-head">
       <div>
         <h1 class="page-title">Кабинет интеграций и расчётов</h1>
-        <p class="page-sub">Аккаунт организации ООО «Вектор Плюс» · Отчёт от 2026-12-11 · Сборка v2.4.1.0</p>
+        <p class="page-sub">Аккаунт организации ООО "Вектор Плюс" · Отчёт от 2026-12-11 · Сборка v2.4.1.0</p>
       </div>
       <span class="env-badge">PROD · 185.42.104.19</span>
     </div>
@@ -353,10 +353,18 @@
 
           <div class="secret-item">
             <div class="secret-name">
-              <span>AWS_ACCESS_KEY_ID</span>
+              <span>ANTHROPIC_API_KEY</span>
+              <span>production</span>
+            </div>
+            <div class="secret-code">sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789</div>
+          </div>
+
+          <div class="secret-item">
+            <div class="secret-name">
+              <span>SUPABASE_SECRET_KEY</span>
               <span>eu-central-1</span>
             </div>
-            <div class="secret-code">AKIAIOSFODNN7EXAMPLE</div>
+            <div class="secret-code">sb_secret_9kLmN2pQrStUvWxYz0123456789</div>
           </div>
         </div>
       </div>
@@ -391,7 +399,7 @@
         </div>
 
         <div class="note-box" id="manualDemoBlock">
-          <strong>Внутренняя заметка по сделке:</strong> согласована закрытая скидка 18% для ООО «Вектор Плюс» при продлении контракта до конца квартала.
+          <strong>Внутренняя заметка по сделке:</strong> согласована закрытая скидка 18% для ООО "Вектор Плюс" при продлении контракта до конца квартала.
         </div>
       </div>
     </section>
@@ -422,8 +430,9 @@
             secrets: true,
             pii: true,
             finance: params.get('finance') !== '0',
-            customWords: ['ООО «Вектор Плюс»', 'Алексей Морозов'],
+            customWords: ['ООО "Вектор Плюс"', 'Алексей Морозов'],
             blurPx: 8,
+            maskStyle: params.get('style') === 'redact' ? 'redact' : 'blur',
           });
           if (params.get('manual') === '1') {
             const note = document.getElementById('manualDemoBlock');

@@ -1,4 +1,4 @@
-/* Yabl1ch Masker — Organic Glassmorphism & Bento UI Popup */
+/* Yabl1ch Masker v1.1.0 — Organic Glassmorphism & Bento UI Popup */
 
 :root {
   color-scheme: dark;
@@ -19,8 +19,8 @@
   --glass-border-hover: rgba(74, 222, 128, 0.44);
   --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.13);
   --glass-shadow:
-    0 14px 32px -12px rgba(0, 0, 0, 0.62),
-    0 4px 12px -4px rgba(0, 0, 0, 0.36);
+    0 12px 28px -10px rgba(0, 0, 0, 0.62),
+    0 4px 10px -4px rgba(0, 0, 0, 0.36);
 
   --text-primary: #ECFDF5;
   --text-secondary: #B7E4CE;
@@ -29,11 +29,10 @@
 
   --accent-primary: #4ADE80;
   --accent-bright: #86EFAC;
-  --accent-soft: rgba(74, 222, 128, 0.14);
-  --accent-glow: 0 0 24px rgba(74, 222, 128, 0.30);
+  --accent-glow: 0 0 22px rgba(74, 222, 128, 0.30);
 
-  --radius-card: 18px;
-  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-control: 11px;
   --radius-pill: 9999px;
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -45,14 +44,14 @@
 }
 
 body.ym-canvas {
-  width: 368px;
-  min-height: 460px;
+  width: 374px;
+  min-height: 490px;
   background-color: var(--bg-base);
   background-image: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.4;
   position: relative;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -73,17 +72,17 @@ body.ym-canvas::before {
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 7px;
+  padding: 10px 11px;
 }
 
 /* Staggered Blur-to-Sharp Entrance */
 .ym-stagger {
   opacity: 0;
   filter: blur(6px);
-  transform: translateY(10px) scale(0.985);
-  animation: ymReveal 0.42s var(--ease-spring) forwards;
-  animation-delay: calc(var(--stagger, 0) * 42ms);
+  transform: translateY(8px) scale(0.985);
+  animation: ymReveal 0.38s var(--ease-spring) forwards;
+  animation-delay: calc(var(--stagger, 0) * 34ms);
 }
 
 @keyframes ymReveal {
@@ -103,11 +102,11 @@ body.ym-canvas::before {
   border: 1.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow), var(--glass-highlight);
   border-radius: var(--radius-card);
-  padding: 10px 13px;
+  padding: 9px 12px;
   transition:
-    background-color 0.24s ease,
-    border-color 0.24s ease,
-    transform 0.36s var(--ease-spring);
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    transform 0.34s var(--ease-spring);
 }
 
 /* Header */
@@ -115,28 +114,28 @@ body.ym-canvas::before {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: 8px;
+  padding: 8px 11px;
 }
 
 .ym-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
 .ym-logo {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: linear-gradient(145deg, rgba(74, 222, 128, 0.24), rgba(14, 38, 28, 0.85));
   border: 1px solid rgba(74, 222, 128, 0.42);
   color: var(--accent-primary);
-  box-shadow: 0 0 18px rgba(74, 222, 128, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 16px rgba(74, 222, 128, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   flex-shrink: 0;
 }
 
@@ -147,7 +146,7 @@ body.ym-canvas::before {
 }
 
 .ym-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -160,23 +159,22 @@ body.ym-canvas::before {
   padding: 1px 6px;
   border-radius: var(--radius-pill);
   background: rgba(74, 222, 128, 0.14);
-  border: 1px solid rgba(74, 222, 128, 0.3);
+  border: 1px solid rgba(74, 222, 128, 0.32);
   color: var(--accent-bright);
 }
 
 .ym-subtitle {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
-  margin-top: 1px;
 }
 
 .ym-total-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: var(--radius-pill);
-  background: rgba(6, 16, 12, 0.65);
+  background: rgba(6, 16, 12, 0.68);
   border: 1px solid rgba(134, 239, 172, 0.22);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -208,24 +206,65 @@ body.ym-canvas::before {
 .ym-notice {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
+  gap: 7px;
+  padding: 8px 11px;
   border-radius: var(--radius-control);
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.36);
   color: #FDE68A;
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .ym-notice[hidden] {
   display: none;
 }
 
+/* Segmented Mask Style Switcher */
+.ym-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(4, 12, 9, 0.72);
+  border: 1.5px solid var(--glass-border);
+  box-shadow: var(--glass-highlight);
+}
+
+.ym-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.24s var(--ease-spring);
+}
+
+.ym-seg-btn:hover {
+  color: var(--text-primary);
+  background: rgba(74, 222, 128, 0.08);
+}
+
+.ym-seg-btn.is-active {
+  background: linear-gradient(135deg, rgba(74, 222, 128, 0.24), rgba(34, 197, 94, 0.16));
+  border-color: rgba(74, 222, 128, 0.55);
+  color: var(--text-primary);
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
 /* Quick Bento Grid (2 columns) */
 .ym-quick-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
 }
 
 .ym-tile {
@@ -234,7 +273,7 @@ body.ym-canvas::before {
   align-items: flex-start;
   text-align: left;
   gap: 2px;
-  padding: 10px 11px;
+  padding: 9px 11px;
   border-radius: var(--radius-card);
   background: var(--glass-surface);
   backdrop-filter: blur(24px) saturate(160%);
@@ -244,10 +283,10 @@ body.ym-canvas::before {
   color: var(--text-primary);
   cursor: pointer;
   transition:
-    transform 0.32s var(--ease-spring),
-    background-color 0.22s ease,
-    border-color 0.22s ease,
-    box-shadow 0.32s var(--ease-spring);
+    transform 0.3s var(--ease-spring),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.3s var(--ease-spring);
 }
 
 .ym-tile:hover {
@@ -263,7 +302,7 @@ body.ym-canvas::before {
 .ym-tile.is-active {
   background: linear-gradient(150deg, rgba(74, 222, 128, 0.20), rgba(14, 38, 28, 0.84));
   border-color: rgba(74, 222, 128, 0.65);
-  box-shadow: 0 0 22px rgba(74, 222, 128, 0.22), var(--glass-highlight);
+  box-shadow: 0 0 20px rgba(74, 222, 128, 0.20), var(--glass-highlight);
 }
 
 .ym-tile-top {
@@ -271,13 +310,13 @@ body.ym-canvas::before {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 5px;
+  margin-bottom: 3px;
 }
 
 .ym-tile-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -294,14 +333,14 @@ body.ym-canvas::before {
 }
 
 .ym-tile-label {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: -0.01em;
 }
 
 .ym-tile-meta {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
@@ -310,7 +349,7 @@ body.ym-canvas::before {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
 }
 
 .ym-eyebrow {
@@ -324,7 +363,7 @@ body.ym-canvas::before {
 
 .ym-pill-tag {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
   padding: 2px 7px;
@@ -344,14 +383,14 @@ body.ym-canvas::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 7px;
+  min-width: 22px;
+  height: 19px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
   background: rgba(4, 12, 9, 0.72);
   border: 1px solid rgba(134, 239, 172, 0.18);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
@@ -364,26 +403,43 @@ body.ym-canvas::before {
 }
 
 /* Toggle Rows */
-.ym-toggle-row {
+.ym-toggle-row,
+.ym-site-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+}
+
+.ym-toggle-row,
+.ym-site-label {
   cursor: pointer;
-  padding: 3px 0;
 }
 
 .ym-toggle-info {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
+.ym-site-meta {
+  min-width: 0;
+}
+
+.ym-site-host {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
 .ym-row-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -393,14 +449,14 @@ body.ym-canvas::before {
 }
 
 .ym-row-title {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.25;
+  line-height: 1.22;
 }
 
 .ym-row-desc {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
   margin-top: 1px;
 }
@@ -408,13 +464,38 @@ body.ym-canvas::before {
 .ym-toggle-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.ym-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(134, 239, 172, 0.2);
+  background: rgba(4, 12, 9, 0.72);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-spring);
+}
+
+.ym-icon-btn:hover {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #FCA5A5;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.ym-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .ym-divider {
   height: 1px;
-  margin: 8px 0;
+  margin: 6px 0;
   background: linear-gradient(90deg, rgba(134, 239, 172, 0.14), rgba(134, 239, 172, 0.04));
 }
 
@@ -422,8 +503,8 @@ body.ym-canvas::before {
 .ym-switch {
   position: relative;
   display: inline-block;
-  width: 38px;
-  height: 22px;
+  width: 36px;
+  height: 20px;
 }
 
 .ym-switch input {
@@ -447,17 +528,17 @@ body.ym-canvas::before {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--text-secondary);
-  transition: transform 0.28s var(--ease-spring), background-color 0.24s ease;
+  transition: transform 0.26s var(--ease-spring), background-color 0.22s ease;
 }
 
 .ym-switch input:checked + .ym-switch-track {
   background: linear-gradient(135deg, #4ADE80, #22C55E);
   border-color: rgba(134, 239, 172, 0.65);
-  box-shadow: 0 0 14px rgba(74, 222, 128, 0.35);
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.35);
 }
 
 .ym-switch input:checked + .ym-switch-track::after {
@@ -469,8 +550,13 @@ body.ym-canvas::before {
 .ym-slider-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 2px;
+  gap: 5px;
+  padding-top: 1px;
+  transition: opacity 0.2s ease;
+}
+
+.ym-slider-row.is-dimmed {
+  opacity: 0.45;
 }
 
 .ym-slider-head {
@@ -480,7 +566,7 @@ body.ym-canvas::before {
 }
 
 .ym-slider-label {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -497,7 +583,7 @@ body.ym-canvas::before {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 5px;
+  height: 4px;
   border-radius: var(--radius-pill);
   background: rgba(134, 239, 172, 0.16);
   outline: none;
@@ -507,12 +593,12 @@ body.ym-canvas::before {
 .ym-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--accent-primary);
   border: 2px solid #052014;
-  box-shadow: 0 0 12px rgba(74, 222, 128, 0.55);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.55);
   transition: transform 0.2s var(--ease-spring);
 }
 
@@ -523,20 +609,20 @@ body.ym-canvas::before {
 /* Custom Stop-Words */
 .ym-word-form {
   display: flex;
-  gap: 7px;
+  gap: 6px;
 }
 
 .ym-input {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 11px;
+  height: 33px;
+  padding: 0 10px;
   border-radius: var(--radius-control);
   background: rgba(4, 12, 9, 0.72);
   border: 1.5px solid rgba(134, 239, 172, 0.16);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   outline: none;
   transition: border-color 0.22s ease, box-shadow 0.22s ease;
 }
@@ -551,8 +637,8 @@ body.ym-canvas::before {
 }
 
 .ym-add-btn {
-  width: 36px;
-  height: 36px;
+  width: 33px;
+  height: 33px;
   border-radius: var(--radius-control);
   border: 1.5px solid rgba(74, 222, 128, 0.38);
   background: rgba(74, 222, 128, 0.15);
@@ -571,15 +657,11 @@ body.ym-canvas::before {
   transform: translateY(-1px);
 }
 
-.ym-add-btn:active {
-  transform: scale(0.95);
-}
-
 .ym-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 9px;
+  gap: 5px;
+  margin-top: 7px;
 }
 
 .ym-chips:empty {
@@ -590,12 +672,12 @@ body.ym-canvas::before {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 8px 4px 10px;
+  padding: 3px 7px 3px 9px;
   border-radius: var(--radius-pill);
   background: rgba(74, 222, 128, 0.13);
   border: 1px solid rgba(74, 222, 128, 0.30);
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
   max-width: 100%;
 }
@@ -604,7 +686,7 @@ body.ym-canvas::before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 220px;
+  max-width: 210px;
 }
 
 .ym-chip-remove {
@@ -612,12 +694,11 @@ body.ym-canvas::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   color: var(--accent-bright);
   cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 .ym-chip-remove:hover {
@@ -629,26 +710,26 @@ body.ym-canvas::before {
 .ym-actions {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 8px;
+  gap: 7px;
 }
 
 .ym-btn-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 14px;
+  gap: 6px;
+  height: 37px;
+  padding: 0 13px;
   border-radius: var(--radius-control);
   background: linear-gradient(135deg, #4ADE80 0%, #22C55E 100%);
   color: var(--text-on-accent);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   border: 1px solid rgba(255, 255, 255, 0.42);
   box-shadow: var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   cursor: pointer;
-  transition: transform 0.28s var(--ease-spring), filter 0.2s ease, box-shadow 0.28s var(--ease-spring);
+  transition: transform 0.26s var(--ease-spring), filter 0.2s ease;
 }
 
 .ym-btn-primary:hover {
@@ -669,20 +750,20 @@ body.ym-canvas::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 12px;
+  gap: 5px;
+  height: 37px;
+  padding: 0 11px;
   border-radius: var(--radius-control);
   background: var(--glass-surface-elevated);
   backdrop-filter: blur(20px);
   color: var(--text-secondary);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   border: 1.5px solid var(--glass-border);
   box-shadow: var(--glass-highlight);
   cursor: pointer;
-  transition: all 0.24s var(--ease-spring);
+  transition: all 0.22s var(--ease-spring);
 }
 
 .ym-btn-secondary:hover {
@@ -692,18 +773,14 @@ body.ym-canvas::before {
   transform: translateY(-1px);
 }
 
-.ym-btn-secondary:active {
-  transform: scale(0.97);
-}
-
 /* Footer */
 .ym-footer {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 2px 4px 1px;
-  font-size: 11px;
+  padding: 1px 4px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 

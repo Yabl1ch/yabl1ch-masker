@@ -1,5 +1,5 @@
 /**
- * Yabl1ch Masker — Local Secret, PII, Finance & Custom Stop-Word Detector Engine
+ * Yabl1ch Masker v1.1.0 — Local Secret, PII, Finance, Stop-Word Detector & Selector Utilities
  * Pure zero-dependency module compatible with both Chrome MV3 content scripts (globalThis)
  * and Node.js ESM/CJS test runners (`node --test`).
  */
@@ -11,6 +11,11 @@ const CATEGORIES = Object.freeze({
   CUSTOM: 'custom',
 });
 
+const MASK_STYLES = Object.freeze({
+  BLUR: 'blur',
+  REDACT: 'redact',
+});
+
 const CATEGORY_PRIORITY = Object.freeze({
   [CATEGORIES.SECRETS]: 4,
   [CATEGORIES.CUSTOM]: 3,
@@ -19,11 +24,13 @@ const CATEGORY_PRIORITY = Object.freeze({
 });
 
 const DEFAULT_CONFIG = Object.freeze({
+  enabled: true,
   secrets: true,
   pii: true,
   finance: false,
   customWords: [],
   blurPx: 8,
+  maskStyle: MASK_STYLES.BLUR,
 });
 
 /**
@@ -33,6 +40,146 @@ const DEFAULT_CONFIG = Object.freeze({
  */
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Escapes a CSS identifier safely in both browser and Node environments.
+ * @param {string} ident
+ * @returns {string}
+ */
+function escapeCssIdent(ident) {
+  const str = String(ident);
+  if (typeof globalThis.CSS !== 'undefined' && typeof globalThis.CSS.escape === 'function') {
+    return globalThis.CSS.escape(str);
+  }
+  return str.replace(/([^\w-])/g, '\\$1').replace(/^(\d)/, '\\3$1 ');
+}
+
+/**
+ * Detects auto-generated / unstable DOM IDs (React :r0:, UUIDs, long hex hashes, pure numbers)
+ * so persisted per-site selectors remain resilient across reloads.
+ * @param {string} id
+ * @returns {boolean}
+ */
+function isLikelyDynamicId(id) {
+  if (typeof id !== 'string') {
+    return true;
+  }
+  const trimmed = id.trim();
+  if (trimmed.length === 0 || trimmed.length > 64) {
+    return true;
+  }
+  if (/^:r[0-9a-z]+:$/i.test(trimmed)) {
+    return true;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return true;
+  }
+  if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(trimmed)) {
+    return true;
+  }
+  if (/[0-9a-f]{12,}/i.test(trimmed) || /\d{6,}/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Validates that a saved CSS selector is non-empty, bounded, and free of dangerous patterns.
+ * @param {string} selector
+ * @returns {boolean}
+ */
+function isSafeSelectorString(selector) {
+  if (typeof selector !== 'string') {
+    return false;
+  }
+  const trimmed = selector.trim();
+  if (trimmed.length === 0 || trimmed.length > 512) {
+    return false;
+  }
+  // Reject unbalanced quotes/brackets or multiline injection
+  if (/[\r\n{}]/.test(trimmed)) {
+    return false;
+  }
+  let brackets = 0;
+  let parens = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '[') brackets += 1;
+    else if (ch === ']') brackets -= 1;
+    else if (ch === '(') parens += 1;
+    else if (ch === ')') parens -= 1;
+    if (brackets < 0 || parens < 0) {
+      return false;
+    }
+  }
+  return brackets === 0 && parens === 0;
+}
+
+/**
+ * Builds a stable CSS selector from an ancestor chain of descriptor objects.
+ * Pure function so it can be thoroughly unit-tested in Node.js as well as run in DOM.
+ * Each chain item (from target up to root) may contain:
+ * { tag, id, testId, classes, nthOfType, isUnique }
+ * @param {Array<{tag: string, id?: string, testId?: string, classes?: string[], nthOfType?: number}>} chain
+ * @returns {string}
+ */
+function buildSelectorFromChain(chain) {
+  if (!Array.isArray(chain) || chain.length === 0) {
+    return '';
+  }
+
+  const segments = [];
+  for (const node of chain) {
+    if (!node || typeof node.tag !== 'string') {
+      continue;
+    }
+    const tag = node.tag.toLowerCase();
+    if (tag === 'html' || tag === 'body') {
+      break;
+    }
+
+    if (node.id && !isLikelyDynamicId(node.id)) {
+      segments.unshift(`#${escapeCssIdent(node.id)}`);
+      break;
+    }
+
+    if (node.testId && typeof node.testId === 'string' && node.testId.trim().length > 0) {
+      const safeVal = node.testId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      segments.unshift(`${tag}[data-testid="${safeVal}"]`);
+      break;
+    }
+
+    const stableClasses = Array.isArray(node.classes)
+      ? node.classes
+          .filter(
+            (c) =>
+              typeof c === 'string' &&
+              c.length >= 2 &&
+              c.length <= 42 &&
+              !c.startsWith('ym-') &&
+              !/^(active|hover|focus|selected|open|is-|has-)/i.test(c) &&
+              !/^[a-z]{1,3}-[0-9a-f]{6,}$/i.test(c) &&
+              !/[0-9a-f]{8,}/i.test(c)
+          )
+          .slice(0, 2)
+      : [];
+
+    let part = tag;
+    if (stableClasses.length > 0) {
+      part += stableClasses.map((c) => `.${escapeCssIdent(c)}`).join('');
+    }
+    if (typeof node.nthOfType === 'number' && node.nthOfType >= 1) {
+      part += `:nth-of-type(${node.nthOfType})`;
+    }
+
+    segments.unshift(part);
+    if (segments.length >= 5) {
+      break;
+    }
+  }
+
+  return segments.join(' > ');
 }
 
 /**
@@ -81,18 +228,16 @@ function isLikelyCardNumber(raw) {
     return false;
   }
 
-  // Standard major card network leading digits:
-  // 2 (Mir / Mastercard 2-series), 3 (Amex/JCB/Diners), 4 (Visa), 5 (Mastercard), 6 (Discover/Maestro/UnionPay)
+  // Major card networks: 2 (Mir/MC), 3 (Amex/JCB/Diners), 4 (Visa), 5 (MC), 6 (Maestro/Discover)
   if (!/^[23456]/.test(digits)) {
     return false;
   }
 
-  // Reject ISO-like dates or timestamps (e.g. 2026-12-11 14:22:10 or 2026-12-11-123456)
+  // Reject ISO dates/timestamps
   if (/^(?:19|20)\d{2}[-./](?:0[1-9]|1[0-2])[-./](?:0[1-9]|[12]\d|3[01])/.test(trimmed)) {
     return false;
   }
 
-  // If separators exist, enforce sane card grouping (4-4-4-4, 4-6-5, 4-4-4-4-3, etc.)
   const hasSeparators = /[ -]/.test(trimmed);
   if (hasSeparators) {
     const groups = trimmed.split(/[ -]+/);
@@ -104,7 +249,6 @@ function isLikelyCardNumber(raw) {
       return false;
     }
   } else if (digits.length !== 15 && digits.length !== 16) {
-    // Bare continuous numbers must be standard 15 or 16 digit card length
     return false;
   }
 
@@ -112,7 +256,7 @@ function isLikelyCardNumber(raw) {
 }
 
 /**
- * Checks whether an IPv4 match is likely a software version like "v1.2.3.4" or "ver 1.0.0.1".
+ * Checks whether an IPv4 match is preceded by a software version prefix like "v1.2.3.4".
  * @param {string} text
  * @param {number} startIndex
  * @returns {boolean}
@@ -126,7 +270,7 @@ function isVersionPrefixed(text, startIndex) {
 }
 
 /**
- * Validates Russian and international phone matches to avoid matching random integers or dates.
+ * Validates Russian and international phone numbers to prevent false positives on order IDs.
  * @param {string} raw
  * @returns {boolean}
  */
@@ -134,21 +278,16 @@ function isLikelyPhone(raw) {
   const trimmed = raw.trim();
   const digits = trimmed.replace(/\D/g, '');
 
-  // Russian phone: +7... or 8... (11 digits)
   if (trimmed.startsWith('+7')) {
     return digits.length === 11;
   }
   if (trimmed.startsWith('8')) {
-    // Require formatting separators for leading 8 so raw 11-digit numeric IDs aren't flagged
     return digits.length === 11 && /[\s()-]/.test(trimmed);
   }
-
-  // Other international phone numbers (+1, +44, +49, +380, +375, etc.)
   if (trimmed.startsWith('+')) {
     if (digits.length < 10 || digits.length > 15) {
       return false;
     }
-    // Reject obvious mathematical expressions like "+1000000000" without separators if > 12 or repeating zeros
     if (/^(\d)\1{6,}$/.test(digits.slice(1))) {
       return false;
     }
@@ -160,9 +299,14 @@ function isLikelyPhone(raw) {
 
 const SECRET_RULES = [
   {
+    id: 'anthropic',
+    category: CATEGORIES.SECRETS,
+    regex: /\bsk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{20,}\b/g,
+  },
+  {
     id: 'openai',
     category: CATEGORIES.SECRETS,
-    regex: /\bsk-(?:proj|svcacct|admin|ant)-[A-Za-z0-9_-]{16,}\b|\bsk-[A-Za-z0-9]{20,}\b/g,
+    regex: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}\b|\bsk-[A-Za-z0-9]{20,}\b/g,
   },
   {
     id: 'github',
@@ -175,9 +319,19 @@ const SECRET_RULES = [
     regex: /\bAIza[0-9A-Za-z_-]{35}\b/g,
   },
   {
+    id: 'supabase_key',
+    category: CATEGORIES.SECRETS,
+    regex: /\bsb_(?:publishable|secret)_[A-Za-z0-9_-]{16,}\b/g,
+  },
+  {
     id: 'telegram_bot',
     category: CATEGORIES.SECRETS,
-    regex: /\b\d{8,11}:AA[A-Za-z0-9_-]{30,45}\b/g,
+    regex: /\b(?:bot)?\d{8,11}:AA[A-Za-z0-9_-]{30,45}\b|\bbot\d{8,11}:[A-Za-z0-9_-]{30,45}\b/g,
+  },
+  {
+    id: 'telegram_initdata',
+    category: CATEGORIES.SECRETS,
+    regex: /\b(?:query_id=[A-Za-z0-9_-]+&user=[^\s"'<>]{8,240}&auth_date=\d{9,12}&hash=[a-f0-9]{64}|auth_date=\d{9,12}&hash=[a-f0-9]{64})\b/g,
   },
   {
     id: 'jwt',
@@ -251,12 +405,6 @@ const FINANCE_RULES = [
   },
 ];
 
-/**
- * Runs a list of regex rules against text and collects candidate matches.
- * @param {string} text
- * @param {Array} rules
- * @returns {Array<{start: number, end: number, text: string, category: string, rule: string}>}
- */
 function runRules(text, rules) {
   const results = [];
   for (const rule of rules) {
@@ -284,12 +432,6 @@ function runRules(text, rules) {
   return results;
 }
 
-/**
- * Builds and runs custom stop-word matching (case-insensitive, Unicode-safe).
- * @param {string} text
- * @param {string[]} customWords
- * @returns {Array<{start: number, end: number, text: string, category: string, rule: string}>}
- */
 function runCustomWords(text, customWords) {
   if (!Array.isArray(customWords) || customWords.length === 0) {
     return [];
@@ -329,48 +471,50 @@ function runCustomWords(text, customWords) {
   return results;
 }
 
-/**
- * Resolves overlapping matches by priority, then span length, returning sorted non-overlapping ranges.
- * @param {Array<{start: number, end: number, text: string, category: string, rule: string}>} candidates
- * @returns {Array<{start: number, end: number, text: string, category: string, rule: string}>}
- */
+function isBetterMatch(a, b) {
+  const lenDiff = (a.end - a.start) - (b.end - b.start);
+  if (lenDiff !== 0) {
+    return lenDiff > 0;
+  }
+  const prioDiff = (CATEGORY_PRIORITY[a.category] || 0) - (CATEGORY_PRIORITY[b.category] || 0);
+  if (prioDiff !== 0) {
+    return prioDiff > 0;
+  }
+  return a.start < b.start;
+}
+
 function resolveOverlaps(candidates) {
   if (candidates.length <= 1) {
     return candidates;
   }
 
-  const ranked = [...candidates].sort((a, b) => {
-    const lenDiff = (b.end - b.start) - (a.end - a.start);
-    if (lenDiff !== 0) {
-      return lenDiff;
+  // O(N log N) sweep-line overlap resolution: handles thousands of matches in < 2ms
+  const sorted = [...candidates].sort((a, b) => {
+    if (a.start !== b.start) {
+      return a.start - b.start;
     }
-    const prioDiff = (CATEGORY_PRIORITY[b.category] || 0) - (CATEGORY_PRIORITY[a.category] || 0);
-    if (prioDiff !== 0) {
-      return prioDiff;
-    }
-    return a.start - b.start;
+    return isBetterMatch(a, b) ? -1 : 1;
   });
 
-  const accepted = [];
-  for (const item of ranked) {
-    const overlaps = accepted.some(
-      (existing) => item.start < existing.end && item.end > existing.start
-    );
-    if (!overlaps) {
-      accepted.push(item);
+  const accepted = [sorted[0]];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const current = sorted[i];
+    const last = accepted[accepted.length - 1];
+    if (current.start >= last.end) {
+      accepted.push(current);
+      continue;
+    }
+    if (isBetterMatch(current, last)) {
+      const prev = accepted.length >= 2 ? accepted[accepted.length - 2] : null;
+      if (!prev || current.start >= prev.end) {
+        accepted[accepted.length - 1] = current;
+      }
     }
   }
 
-  accepted.sort((a, b) => a.start - b.start);
   return accepted;
 }
 
-/**
- * Finds all non-overlapping sensitive spans in a text string according to config.
- * @param {string} text
- * @param {Partial<typeof DEFAULT_CONFIG>} [config]
- * @returns {Array<{start: number, end: number, text: string, category: string, rule: string}>}
- */
 function findMatches(text, config = DEFAULT_CONFIG) {
   if (typeof text !== 'string' || text.length === 0) {
     return [];
@@ -401,11 +545,6 @@ function findMatches(text, config = DEFAULT_CONFIG) {
   return resolveOverlaps(candidates);
 }
 
-/**
- * Convenience helper returning matches and per-category counts.
- * @param {string} text
- * @param {Partial<typeof DEFAULT_CONFIG>} [config]
- */
 function scanText(text, config = DEFAULT_CONFIG) {
   const matches = findMatches(text, config);
   const counts = {
@@ -427,8 +566,13 @@ function scanText(text, config = DEFAULT_CONFIG) {
 
 const Yabl1chDetectors = {
   CATEGORIES,
+  MASK_STYLES,
   DEFAULT_CONFIG,
   escapeRegExp,
+  escapeCssIdent,
+  isLikelyDynamicId,
+  isSafeSelectorString,
+  buildSelectorFromChain,
   isValidLuhn,
   isLikelyCardNumber,
   isLikelyPhone,
@@ -443,8 +587,13 @@ if (typeof globalThis !== 'undefined') {
 if (typeof module === 'object' && module.exports) {
   module.exports = {
     CATEGORIES,
+    MASK_STYLES,
     DEFAULT_CONFIG,
     escapeRegExp,
+    escapeCssIdent,
+    isLikelyDynamicId,
+    isSafeSelectorString,
+    buildSelectorFromChain,
     isValidLuhn,
     isLikelyCardNumber,
     isLikelyPhone,

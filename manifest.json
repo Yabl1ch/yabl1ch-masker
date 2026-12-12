@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Yabl1ch Masker",
-  "version": "1.0.0",
-  "description": "Локальный режим приватности для скриншотов и записей экрана: авто-маскировка API-ключей, контактов, карт, финансов и пипетка Click-to-Blur.",
+  "version": "1.1.0",
+  "description": "Локальный режим приватности для скриншотов и записей экрана: авто-маскировка API-ключей, контактов, карт (Luhn), финансов, чёрная плашка, пипетка и запоминание правил для сайта.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -20,11 +20,28 @@
   "background": {
     "service_worker": "src/background.js"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "css": [
+        "src/content.css"
+      ],
+      "js": [
+        "src/detectors.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "permissions": [
     "activeTab",
     "storage",
     "scripting",
-    "downloads"
+    "downloads",
+    "contextMenus"
   ],
   "commands": {
     "toggle-pipette": {
@@ -33,6 +50,13 @@
         "mac": "Alt+Shift+B"
       },
       "description": "Включить или выключить режим пипетки (Click-to-Blur)"
+    },
+    "toggle-auto-mask": {
+      "suggested_key": {
+        "default": "Alt+Shift+M",
+        "mac": "Alt+Shift+M"
+      },
+      "description": "Включить или выключить авто-маскировку на текущей вкладке"
     }
   }
 }
