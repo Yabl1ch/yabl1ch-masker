@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Yabl1ch Masker",
-  "version": "1.2.0",
-  "description": "Локальный Стриминг-мод для Chrome: пассивная авто-маскировка API-ключей, карт (Luhn), контактов и финансов по всему браузеру, чёрная плашка, пипетка и чистый PNG.",
+  "version": "1.3.0",
+  "description": "Локальный Стриминг-мод для Chrome, Brave и Edge: автоматически скрывает деньги, почту, телефоны, карты, ключи, поля ввода, фото и аватарки перед скриншотом или созвоном.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -49,7 +49,7 @@
         "default": "Alt+Shift+B",
         "mac": "Alt+Shift+B"
       },
-      "description": "Включить или выключить режим пипетки (Click-to-Blur)"
+      "description": "Включить или выключить режим пипетки (выбор блока)"
     },
     "toggle-auto-mask": {
       "suggested_key": {

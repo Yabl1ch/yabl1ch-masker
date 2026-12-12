@@ -1,4 +1,4 @@
-/* Yabl1ch Masker v1.2.0 — Compact Zero-Scroll Organic Glassmorphism & Bento UI Popup */
+/* Yabl1ch Masker v1.3.0 — Everyday Zero-Scroll Organic Glassmorphism & Bento UI Popup */
 
 :root {
   color-scheme: dark;
@@ -51,7 +51,7 @@ body.ym-canvas {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.32;
   position: relative;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -73,7 +73,7 @@ body.ym-canvas::before {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 7px 10px;
+  padding: 6px 10px;
 }
 
 /* Staggered Blur-to-Sharp Entrance */
@@ -102,7 +102,7 @@ body.ym-canvas::before {
   border: 1.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow), var(--glass-highlight);
   border-radius: var(--radius-card);
-  padding: 6px 9px;
+  padding: 5px 9px;
   transition:
     background-color 0.2s ease,
     border-color 0.2s ease,
@@ -121,21 +121,21 @@ body.ym-canvas::before {
 .ym-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
 .ym-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: linear-gradient(145deg, rgba(74, 222, 128, 0.24), rgba(14, 38, 28, 0.85));
   border: 1px solid rgba(74, 222, 128, 0.42);
   color: var(--accent-primary);
-  box-shadow: 0 0 14px rgba(74, 222, 128, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   flex-shrink: 0;
 }
 
@@ -233,9 +233,9 @@ body.ym-canvas::before {
 }
 
 .ym-stream-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -251,7 +251,13 @@ body.ym-canvas::before {
   border-color: transparent;
 }
 
-/* 3. Segmented Mask Style Switcher */
+/* 3. Style Switcher + Pipette Bar */
+.ym-style-pipette {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
 .ym-segmented {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -292,86 +298,130 @@ body.ym-canvas::before {
   box-shadow: 0 0 12px rgba(74, 222, 128, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-/* Compact Horizontal Quick Tiles */
-.ym-quick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.ym-tile {
+.ym-pipette-bar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  text-align: left;
-  padding: 5px 8px;
-  border-radius: var(--radius-card);
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: 11px;
   background: var(--glass-surface);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
   border: 1.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow), var(--glass-highlight);
   color: var(--text-primary);
   cursor: pointer;
-  transition:
-    transform 0.26s var(--ease-spring),
-    background-color 0.2s ease,
-    border-color 0.2s ease;
+  transition: all 0.22s var(--ease-spring);
 }
 
-.ym-tile:hover {
+.ym-pipette-bar:hover {
   background: var(--glass-surface-hover);
   border-color: var(--glass-border-hover);
   transform: translateY(-1px);
 }
 
-.ym-tile:active {
-  transform: scale(0.98);
-}
-
-.ym-tile.is-active {
-  background: linear-gradient(150deg, rgba(74, 222, 128, 0.20), rgba(14, 38, 28, 0.84));
+.ym-pipette-bar.is-active {
+  background: linear-gradient(135deg, rgba(74, 222, 128, 0.22), rgba(14, 38, 28, 0.86));
   border-color: rgba(74, 222, 128, 0.65);
-  box-shadow: 0 0 16px rgba(74, 222, 128, 0.18), var(--glass-highlight);
+  box-shadow: 0 0 16px rgba(74, 222, 128, 0.2), var(--glass-highlight);
 }
 
-.ym-tile-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
+.ym-pipette-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ym-pipette-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(74, 222, 128, 0.12);
-  border: 1px solid rgba(74, 222, 128, 0.22);
+  background: rgba(74, 222, 128, 0.14);
   color: var(--accent-primary);
   flex-shrink: 0;
-  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.ym-tile.is-active .ym-tile-icon {
+.ym-pipette-bar.is-active .ym-pipette-icon {
   background: var(--accent-primary);
   color: var(--text-on-accent);
-  border-color: transparent;
 }
 
-.ym-tile-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-
-.ym-tile-label {
+.ym-pipette-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.2;
 }
 
-.ym-tile-meta {
-  font-size: 10px;
+.ym-pipette-hint {
+  font-size: 10.5px;
   color: var(--text-muted);
+}
+
+/* 4. Auto-Mask 6-Toggle 3x2 Bento Grid */
+.ym-auto-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ym-cat-tile {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: rgba(4, 12, 9, 0.62);
+  border: 1.5px solid rgba(134, 239, 172, 0.12);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.22s var(--ease-spring);
+}
+
+.ym-cat-tile:hover {
+  border-color: rgba(74, 222, 128, 0.36);
+  color: var(--text-primary);
+}
+
+.ym-cat-tile:active {
+  transform: scale(0.98);
+}
+
+.ym-cat-tile.is-active {
+  background: linear-gradient(145deg, rgba(74, 222, 128, 0.17), rgba(14, 36, 26, 0.82));
+  border-color: rgba(74, 222, 128, 0.52);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.ym-cat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ym-cat-tile.is-active .ym-cat-icon {
+  color: var(--accent-primary);
+}
+
+.ym-cat-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -390,7 +440,7 @@ body.ym-canvas::before {
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   color: var(--text-muted);
   text-transform: uppercase;
   white-space: nowrap;
@@ -424,14 +474,14 @@ body.ym-canvas::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 18px;
+  min-width: 19px;
+  height: 17px;
   padding: 0 5px;
   border-radius: var(--radius-pill);
   background: rgba(4, 12, 9, 0.72);
   border: 1px solid rgba(134, 239, 172, 0.18);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
@@ -454,7 +504,7 @@ body.ym-canvas::before {
 }
 
 .ym-compact-row {
-  min-height: 22px;
+  min-height: 21px;
 }
 
 .ym-toggle-row,
@@ -470,7 +520,7 @@ body.ym-canvas::before {
 }
 
 .ym-site-host {
-  max-width: 220px;
+  max-width: 215px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -480,9 +530,9 @@ body.ym-canvas::before {
 }
 
 .ym-row-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -491,14 +541,8 @@ body.ym-canvas::before {
   flex-shrink: 0;
 }
 
-.ym-row-icon--sm {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-}
-
 .ym-row-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.2;
@@ -518,8 +562,8 @@ body.ym-canvas::before {
 }
 
 .ym-icon-btn {
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
   border-radius: 6px;
   border: 1px solid rgba(134, 239, 172, 0.2);
   background: rgba(4, 12, 9, 0.72);
@@ -544,7 +588,7 @@ body.ym-canvas::before {
 
 .ym-divider {
   height: 1px;
-  margin: 4px 0;
+  margin: 5px 0;
   background: linear-gradient(90deg, rgba(134, 239, 172, 0.14), rgba(134, 239, 172, 0.04));
 }
 
@@ -599,7 +643,7 @@ body.ym-canvas::before {
 .ym-slider-inline {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   transition: opacity 0.2s ease;
 }
 
@@ -648,7 +692,7 @@ body.ym-canvas::before {
   box-shadow: 0 0 8px rgba(74, 222, 128, 0.55);
 }
 
-/* Custom Stop-Words */
+/* Custom Words */
 .ym-word-form {
   display: flex;
   gap: 6px;
@@ -681,7 +725,7 @@ body.ym-canvas::before {
 .ym-add-btn {
   width: 27px;
   height: 27px;
-  border-radius: 9px;
+  border-radius: 8px;
   border: 1.5px solid rgba(74, 222, 128, 0.38);
   background: rgba(74, 222, 128, 0.15);
   color: var(--accent-bright);
@@ -703,7 +747,7 @@ body.ym-canvas::before {
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 5px;
-  max-height: 46px;
+  max-height: 44px;
   overflow-y: auto;
 }
 

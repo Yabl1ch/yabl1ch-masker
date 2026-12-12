@@ -427,9 +427,12 @@
           if (!api) return;
           await api.applyConfig({
             enabled: true,
-            secrets: true,
-            pii: true,
             finance: params.get('finance') !== '0',
+            contacts: true,
+            cards: true,
+            secrets: true,
+            inputs: params.get('inputs') === '1',
+            media: params.get('media') === '1',
             customWords: ['ООО "Вектор Плюс"', 'Алексей Морозов'],
             blurPx: 8,
             maskStyle: params.get('style') === 'redact' ? 'redact' : 'blur',

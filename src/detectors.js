@@ -1,13 +1,14 @@
 /**
- * Yabl1ch Masker v1.1.0 — Local Secret, PII, Finance, Stop-Word Detector & Selector Utilities
+ * Yabl1ch Masker v1.3.0 — Local Detector Engine, Config Migration & Selector Utilities
  * Pure zero-dependency module compatible with both Chrome MV3 content scripts (globalThis)
  * and Node.js ESM/CJS test runners (`node --test`).
  */
 
 const CATEGORIES = Object.freeze({
-  SECRETS: 'secrets',
-  PII: 'pii',
   FINANCE: 'finance',
+  CONTACTS: 'contacts',
+  CARDS: 'cards',
+  SECRETS: 'secrets',
   CUSTOM: 'custom',
 });
 
@@ -17,23 +18,71 @@ const MASK_STYLES = Object.freeze({
 });
 
 const CATEGORY_PRIORITY = Object.freeze({
-  [CATEGORIES.SECRETS]: 4,
-  [CATEGORIES.CUSTOM]: 3,
-  [CATEGORIES.PII]: 2,
+  [CATEGORIES.SECRETS]: 5,
+  [CATEGORIES.CUSTOM]: 4,
+  [CATEGORIES.CARDS]: 3,
+  [CATEGORIES.CONTACTS]: 2,
   [CATEGORIES.FINANCE]: 1,
 });
 
 const DEFAULT_CONFIG = Object.freeze({
   streamMode: true,
   enabled: true,
+  finance: true,
+  contacts: true,
+  cards: true,
   secrets: true,
-  pii: true,
-  finance: false,
+  inputs: false,
+  media: false,
   customWords: [],
   pausedDomains: [],
   blurPx: 8,
   maskStyle: MASK_STYLES.BLUR,
 });
+
+/**
+ * Normalizes and migrates stored settings from older versions (v1.0-v1.2 `pii` -> `contacts` + `cards`).
+ * @param {Record<string, any> | null | undefined} raw
+ */
+function migrateConfig(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_CONFIG,
+      customWords: [],
+      pausedDomains: [],
+    };
+  }
+
+  const legacyPii = typeof raw.pii === 'boolean' ? raw.pii : undefined;
+  const contacts =
+    typeof raw.contacts === 'boolean'
+      ? raw.contacts
+      : legacyPii !== undefined
+      ? legacyPii
+      : DEFAULT_CONFIG.contacts;
+  const cards =
+    typeof raw.cards === 'boolean'
+      ? raw.cards
+      : legacyPii !== undefined
+      ? legacyPii
+      : DEFAULT_CONFIG.cards;
+
+  return {
+    ...DEFAULT_CONFIG,
+    ...raw,
+    streamMode: typeof raw.streamMode === 'boolean' ? raw.streamMode : DEFAULT_CONFIG.streamMode,
+    finance: typeof raw.finance === 'boolean' ? raw.finance : DEFAULT_CONFIG.finance,
+    contacts,
+    cards,
+    secrets: typeof raw.secrets === 'boolean' ? raw.secrets : DEFAULT_CONFIG.secrets,
+    inputs: typeof raw.inputs === 'boolean' ? raw.inputs : DEFAULT_CONFIG.inputs,
+    media: typeof raw.media === 'boolean' ? raw.media : DEFAULT_CONFIG.media,
+    customWords: Array.isArray(raw.customWords) ? raw.customWords : [],
+    pausedDomains: Array.isArray(raw.pausedDomains) ? raw.pausedDomains : [],
+    blurPx: Number.isFinite(Number(raw.blurPx)) ? Number(raw.blurPx) : DEFAULT_CONFIG.blurPx,
+    maskStyle: raw.maskStyle === MASK_STYLES.REDACT ? MASK_STYLES.REDACT : MASK_STYLES.BLUR,
+  };
+}
 
 /**
  * Normalizes a hostname string for domain pause-list comparisons.
@@ -154,7 +203,6 @@ function isSafeSelectorString(selector) {
   if (trimmed.length === 0 || trimmed.length > 512) {
     return false;
   }
-  // Reject unbalanced quotes/brackets or multiline injection
   if (/[\r\n{}]/.test(trimmed)) {
     return false;
   }
@@ -175,9 +223,6 @@ function isSafeSelectorString(selector) {
 
 /**
  * Builds a stable CSS selector from an ancestor chain of descriptor objects.
- * Pure function so it can be thoroughly unit-tested in Node.js as well as run in DOM.
- * Each chain item (from target up to root) may contain:
- * { tag, id, testId, classes, nthOfType, isUnique }
  * @param {Array<{tag: string, id?: string, testId?: string, classes?: string[], nthOfType?: number}>} chain
  * @returns {string}
  */
@@ -241,7 +286,6 @@ function buildSelectorFromChain(chain) {
 
 /**
  * Validates a numeric string using the Luhn checksum algorithm.
- * Rejects sequences of identical digits (e.g., 0000000000000000).
  * @param {string} rawDigits
  * @returns {boolean}
  */
@@ -285,12 +329,10 @@ function isLikelyCardNumber(raw) {
     return false;
   }
 
-  // Major card networks: 2 (Mir/MC), 3 (Amex/JCB/Diners), 4 (Visa), 5 (MC), 6 (Maestro/Discover)
   if (!/^[23456]/.test(digits)) {
     return false;
   }
 
-  // Reject ISO dates/timestamps
   if (/^(?:19|20)\d{2}[-./](?:0[1-9]|1[0-2])[-./](?:0[1-9]|[12]\d|3[01])/.test(trimmed)) {
     return false;
   }
@@ -354,6 +396,18 @@ function isLikelyPhone(raw) {
   return false;
 }
 
+/**
+ * Checks whether an image/media element dimensions are larger than tiny UI icons (<= 24x24px).
+ * @param {number} width
+ * @param {number} height
+ * @returns {boolean}
+ */
+function shouldMaskMediaSize(width, height) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  return w > 24 || h > 24;
+}
+
 const SECRET_RULES = [
   {
     id: 'anthropic',
@@ -415,37 +469,40 @@ const SECRET_RULES = [
     category: CATEGORIES.SECRETS,
     regex: /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g,
   },
+  {
+    id: 'ipv4',
+    category: CATEGORIES.SECRETS,
+    regex: /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])/g,
+    validate: (_matchText, text, index) => !isVersionPrefixed(text, index),
+  },
 ];
 
-const PII_RULES = [
+const CONTACT_RULES = [
   {
     id: 'email',
-    category: CATEGORIES.PII,
+    category: CATEGORIES.CONTACTS,
     regex: /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\b/g,
   },
   {
-    id: 'card',
-    category: CATEGORIES.PII,
-    regex: /(?<![\dA-Za-z])(?:\d[ -]?){13,19}(?![\dA-Za-z])/g,
-    validate: (matchText) => isLikelyCardNumber(matchText),
-  },
-  {
     id: 'phone_ru',
-    category: CATEGORIES.PII,
+    category: CATEGORIES.CONTACTS,
     regex: /(?<![\dA-Za-z+])(?:\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}(?!\d)/g,
     validate: (matchText) => isLikelyPhone(matchText),
   },
   {
     id: 'phone_intl',
-    category: CATEGORIES.PII,
+    category: CATEGORIES.CONTACTS,
     regex: /(?<![\dA-Za-z+])\+[1-9]\d{0,2}[\s(-]+\d{2,4}[\s)-]+\d{2,4}(?:[\s-]+\d{2,4}){1,2}(?!\d)/g,
     validate: (matchText) => isLikelyPhone(matchText),
   },
+];
+
+const CARD_RULES = [
   {
-    id: 'ipv4',
-    category: CATEGORIES.PII,
-    regex: /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])/g,
-    validate: (_matchText, text, index) => !isVersionPrefixed(text, index),
+    id: 'card',
+    category: CATEGORIES.CARDS,
+    regex: /(?<![\dA-Za-z])(?:\d[ -]?){13,19}(?![\dA-Za-z])/g,
+    validate: (matchText) => isLikelyCardNumber(matchText),
   },
 ];
 
@@ -545,7 +602,6 @@ function resolveOverlaps(candidates) {
     return candidates;
   }
 
-  // O(N log N) sweep-line overlap resolution: handles thousands of matches in < 2ms
   const sorted = [...candidates].sort((a, b) => {
     if (a.start !== b.start) {
       return a.start - b.start;
@@ -577,9 +633,11 @@ function findMatches(text, config = DEFAULT_CONFIG) {
     return [];
   }
 
+  const legacyPii = typeof config.pii === 'boolean' ? config.pii : undefined;
   const opts = {
     secrets: config.secrets ?? DEFAULT_CONFIG.secrets,
-    pii: config.pii ?? DEFAULT_CONFIG.pii,
+    contacts: config.contacts ?? (legacyPii !== undefined ? legacyPii : DEFAULT_CONFIG.contacts),
+    cards: config.cards ?? (legacyPii !== undefined ? legacyPii : DEFAULT_CONFIG.cards),
     finance: config.finance ?? DEFAULT_CONFIG.finance,
     customWords: config.customWords ?? DEFAULT_CONFIG.customWords,
   };
@@ -589,8 +647,11 @@ function findMatches(text, config = DEFAULT_CONFIG) {
   if (opts.secrets) {
     candidates.push(...runRules(text, SECRET_RULES));
   }
-  if (opts.pii) {
-    candidates.push(...runRules(text, PII_RULES));
+  if (opts.contacts) {
+    candidates.push(...runRules(text, CONTACT_RULES));
+  }
+  if (opts.cards) {
+    candidates.push(...runRules(text, CARD_RULES));
   }
   if (opts.finance) {
     candidates.push(...runRules(text, FINANCE_RULES));
@@ -605,9 +666,10 @@ function findMatches(text, config = DEFAULT_CONFIG) {
 function scanText(text, config = DEFAULT_CONFIG) {
   const matches = findMatches(text, config);
   const counts = {
-    [CATEGORIES.SECRETS]: 0,
-    [CATEGORIES.PII]: 0,
     [CATEGORIES.FINANCE]: 0,
+    [CATEGORIES.CONTACTS]: 0,
+    [CATEGORIES.CARDS]: 0,
+    [CATEGORIES.SECRETS]: 0,
     [CATEGORIES.CUSTOM]: 0,
     total: matches.length,
   };
@@ -625,9 +687,11 @@ const Yabl1chDetectors = {
   CATEGORIES,
   MASK_STYLES,
   DEFAULT_CONFIG,
+  migrateConfig,
   normalizeHostname,
   isDomainPaused,
   setDomainPaused,
+  shouldMaskMediaSize,
   escapeRegExp,
   escapeCssIdent,
   isLikelyDynamicId,
@@ -649,9 +713,11 @@ if (typeof module === 'object' && module.exports) {
     CATEGORIES,
     MASK_STYLES,
     DEFAULT_CONFIG,
+    migrateConfig,
     normalizeHostname,
     isDomainPaused,
     setDomainPaused,
+    shouldMaskMediaSize,
     escapeRegExp,
     escapeCssIdent,
     isLikelyDynamicId,

@@ -1,5 +1,5 @@
 /**
- * Yabl1ch Masker v1.2.0 — Manifest V3 Service Worker
+ * Yabl1ch Masker v1.3.0 — Manifest V3 Service Worker
  * Stateless architecture: all preferences, Stream Mode state, paused domains & site rules
  * live in chrome.storage.local and broadcast across tabs via chrome.storage.onChanged.
  */
@@ -11,9 +11,12 @@ const CONTEXT_MENU_ID = 'ym-mask-element';
 const DEFAULT_CONFIG = Object.freeze({
   streamMode: true,
   enabled: true,
+  finance: true,
+  contacts: true,
+  cards: true,
   secrets: true,
-  pii: true,
-  finance: false,
+  inputs: false,
+  media: false,
   customWords: [],
   pausedDomains: [],
   blurPx: 8,
@@ -51,12 +54,29 @@ function isInjectableUrl(url) {
 
 function normalizeConfig(stored) {
   if (!stored || typeof stored !== 'object') {
-    return { ...DEFAULT_CONFIG };
+    return { ...DEFAULT_CONFIG, customWords: [], pausedDomains: [] };
   }
+  const legacyPii = typeof stored.pii === 'boolean' ? stored.pii : undefined;
   return {
     ...DEFAULT_CONFIG,
     ...stored,
     streamMode: typeof stored.streamMode === 'boolean' ? stored.streamMode : true,
+    finance: typeof stored.finance === 'boolean' ? stored.finance : true,
+    contacts:
+      typeof stored.contacts === 'boolean'
+        ? stored.contacts
+        : legacyPii !== undefined
+        ? legacyPii
+        : true,
+    cards:
+      typeof stored.cards === 'boolean'
+        ? stored.cards
+        : legacyPii !== undefined
+        ? legacyPii
+        : true,
+    secrets: typeof stored.secrets === 'boolean' ? stored.secrets : true,
+    inputs: typeof stored.inputs === 'boolean' ? stored.inputs : false,
+    media: typeof stored.media === 'boolean' ? stored.media : false,
     customWords: Array.isArray(stored.customWords) ? stored.customWords : [],
     pausedDomains: Array.isArray(stored.pausedDomains) ? stored.pausedDomains : [],
     maskStyle: stored.maskStyle === 'redact' ? 'redact' : 'blur',
@@ -245,8 +265,6 @@ chrome.commands.onCommand.addListener(async (command) => {
         ...config,
         streamMode: nextStream,
         enabled: nextStream,
-        secrets: nextStream ? (config.secrets || true) : config.secrets,
-        pii: nextStream ? (config.pii || true) : config.pii,
       });
       await chrome.action.setBadgeText({ text: nextStream ? 'ON' : '' });
 

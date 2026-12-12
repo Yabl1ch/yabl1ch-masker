@@ -1,9 +1,9 @@
 /**
- * Yabl1ch Masker v1.2.0 — Content Script
+ * Yabl1ch Masker v1.3.0 — Content Script
  * Passive Stream Mode across all tabs + instant cross-tab chrome.storage.onChanged sync,
- * SPA navigation tracking, safe TreeWalker text-node masking, lossless DOM restoration,
- * Dual masking style (blur / black redaction bar), Click-to-Blur pipette with Ctrl+Z undo,
- * Context menu hiding, per-site saved CSS selectors, and per-domain pause.
+ * 6 independent auto-masking toggles (finance, contacts, cards, secrets, inputs, media),
+ * SPA navigation tracking, lossless DOM restoration, Dual style (blur / redact),
+ * Click-to-Blur pipette with Ctrl+Z undo, Context menu, per-site rules & per-domain pause.
  */
 
 (function initYabl1chMaskerContent() {
@@ -40,6 +40,16 @@
     'LINK',
   ]);
 
+  const MASKABLE_INPUT_TYPES = new Set([
+    '',
+    'text',
+    'email',
+    'tel',
+    'search',
+    'url',
+    'number',
+  ]);
+
   const state = {
     config: {
       ...detectors.DEFAULT_CONFIG,
@@ -61,9 +71,12 @@
     siteRemember: false,
     siteSelectors: [],
     counts: {
-      secrets: 0,
-      pii: 0,
       finance: 0,
+      contacts: 0,
+      cards: 0,
+      secrets: 0,
+      inputs: 0,
+      media: 0,
       custom: 0,
       manual: 0,
       total: 0,
@@ -82,22 +95,7 @@
   }
 
   function normalizeConfig(raw) {
-    const base = detectors.DEFAULT_CONFIG;
-    if (!raw || typeof raw !== 'object') {
-      return {
-        ...base,
-        customWords: [],
-        pausedDomains: [],
-      };
-    }
-    return {
-      ...base,
-      ...raw,
-      streamMode: typeof raw.streamMode === 'boolean' ? raw.streamMode : true,
-      customWords: Array.isArray(raw.customWords) ? raw.customWords : [],
-      pausedDomains: Array.isArray(raw.pausedDomains) ? raw.pausedDomains : [],
-      maskStyle: raw.maskStyle === 'redact' ? 'redact' : 'blur',
-    };
+    return detectors.migrateConfig(raw);
   }
 
   function isCurrentSitePaused(cfg = state.config) {
@@ -172,9 +170,12 @@
 
   function recomputeCounts() {
     const counts = {
-      secrets: 0,
-      pii: 0,
       finance: 0,
+      contacts: 0,
+      cards: 0,
+      secrets: 0,
+      inputs: 0,
+      media: 0,
       custom: 0,
       manual: 0,
       total: 0,
@@ -188,9 +189,19 @@
       }
     }
 
-    const manualNodes = document.querySelectorAll('.ym-blur-manual');
-    counts.manual = manualNodes.length;
-    counts.total = counts.secrets + counts.pii + counts.finance + counts.custom + counts.manual;
+    counts.inputs = document.querySelectorAll('.ym-mask-input').length;
+    counts.media = document.querySelectorAll('.ym-mask-media').length;
+    counts.manual = document.querySelectorAll('.ym-blur-manual').length;
+    counts.total =
+      counts.finance +
+      counts.contacts +
+      counts.cards +
+      counts.secrets +
+      counts.inputs +
+      counts.media +
+      counts.custom +
+      counts.manual;
+
     state.counts = counts;
     updateHudCounter();
     syncBadgeToBackground();
@@ -212,7 +223,111 @@
   }
 
   /* ========================================================================
-   * Stable CSS Selector Builder & Per-Site Persistence ("Запомнить для сайта")
+   * Input Fields & Media (Photos / Avatars) Masking
+   * ====================================================================== */
+
+  function isMaskableInputElement(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) {
+      return false;
+    }
+    if (el.closest('.ym-hud-root, .ym-toast-root')) {
+      return false;
+    }
+    if (el.tagName === 'TEXTAREA') {
+      return typeof el.value === 'string' && el.value.trim().length > 0;
+    }
+    if (el.tagName === 'INPUT') {
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (!MASKABLE_INPUT_TYPES.has(type)) {
+        return false;
+      }
+      return typeof el.value === 'string' && el.value.trim().length > 0;
+    }
+    return false;
+  }
+
+  function clearInputMasks() {
+    const maskedInputs = document.querySelectorAll('.ym-mask-input');
+    for (const el of maskedInputs) {
+      el.classList.remove('ym-mask-input');
+    }
+  }
+
+  function applyInputMasks(enabled) {
+    clearInputMasks();
+    if (!enabled || !document.body) {
+      return;
+    }
+    const candidates = document.querySelectorAll('input, textarea');
+    for (const el of candidates) {
+      if (isMaskableInputElement(el)) {
+        el.classList.add('ym-mask-input');
+      }
+    }
+  }
+
+  function clearMediaMasks() {
+    const maskedMedia = document.querySelectorAll('.ym-mask-media');
+    for (const el of maskedMedia) {
+      el.classList.remove('ym-mask-media');
+    }
+  }
+
+  function getEffectiveSize(el) {
+    const rect = el.getBoundingClientRect();
+    let w = rect.width;
+    let h = rect.height;
+    if (w === 0 && h === 0 && el.tagName === 'IMG') {
+      w = el.width || el.naturalWidth || 0;
+      h = el.height || el.naturalHeight || 0;
+    }
+    return { w, h };
+  }
+
+  function applyMediaMasks(enabled) {
+    clearMediaMasks();
+    if (!enabled || !document.body) {
+      return;
+    }
+
+    const images = document.querySelectorAll('img');
+    for (const img of images) {
+      if (img.closest('.ym-hud-root, .ym-toast-root')) {
+        continue;
+      }
+      const { w, h } = getEffectiveSize(img);
+      if (detectors.shouldMaskMediaSize(w, h)) {
+        img.classList.add('ym-mask-media');
+      }
+    }
+
+    // Background-image avatars & photo containers (skips tiny <= 24x24px icons)
+    const bgCandidates = document.querySelectorAll(
+      '[style*="background-image"], [class*="avatar" i], [class*="photo" i], [role="img"]'
+    );
+    for (const el of bgCandidates) {
+      if (
+        el.tagName === 'IMG' ||
+        el.tagName === 'SVG' ||
+        el === document.body ||
+        el === document.documentElement ||
+        el.closest('.ym-hud-root, .ym-toast-root')
+      ) {
+        continue;
+      }
+      const bg = getComputedStyle(el).backgroundImage;
+      if (!bg || bg === 'none' || !bg.includes('url(')) {
+        continue;
+      }
+      const { w, h } = getEffectiveSize(el);
+      if (detectors.shouldMaskMediaSize(w, h)) {
+        el.classList.add('ym-mask-media');
+      }
+    }
+  }
+
+  /* ========================================================================
+   * Stable CSS Selector Builder & Per-Site Persistence ("Запомнить скрытые блоки")
    * ====================================================================== */
 
   function getNthOfType(el) {
@@ -420,6 +535,8 @@
           parent.normalize();
         }
       }
+      clearInputMasks();
+      clearMediaMasks();
     } finally {
       state.isMutating = false;
     }
@@ -482,14 +599,15 @@
   }
 
   async function scanAndMaskRoot(rootNode, config) {
-    const hasAnyRule =
+    const hasTextRules =
       Boolean(config.enabled) &&
-      (Boolean(config.secrets) ||
-        Boolean(config.pii) ||
-        Boolean(config.finance) ||
+      (Boolean(config.finance) ||
+        Boolean(config.contacts) ||
+        Boolean(config.cards) ||
+        Boolean(config.secrets) ||
         (Array.isArray(config.customWords) && config.customWords.length > 0));
 
-    if (!hasAnyRule) {
+    if (!hasTextRules) {
       return;
     }
 
@@ -545,6 +663,8 @@
 
     if (shouldMask && document.body) {
       await scanAndMaskRoot(document.body, state.config);
+      applyInputMasks(Boolean(state.config.inputs));
+      applyMediaMasks(Boolean(state.config.media));
       startObserver();
     } else {
       stopObserver();
@@ -566,6 +686,8 @@
       }
       try {
         await scanAndMaskRoot(document.body, state.config);
+        applyInputMasks(Boolean(state.config.inputs));
+        applyMediaMasks(Boolean(state.config.media));
         if (state.siteRemember && state.siteSelectors.length > 0 && !isCurrentSitePaused()) {
           applyStoredSiteSelectors(state.siteSelectors);
         }
@@ -667,12 +789,13 @@
 
       if (cfg.streamMode && !sitePaused && document.body) {
         await scanAndMaskRoot(document.body, state.config);
+        applyInputMasks(Boolean(state.config.inputs));
+        applyMediaMasks(Boolean(state.config.media));
         startObserver();
       }
 
       recomputeCounts();
 
-      // Secondary pass for SPA widgets mounted shortly after document_end
       if (!sitePaused && (cfg.streamMode || (state.siteRemember && state.siteSelectors.length > 0))) {
         setTimeout(async () => {
           if (isCurrentSitePaused()) {
@@ -681,6 +804,8 @@
           try {
             if (state.config.enabled && document.body) {
               await scanAndMaskRoot(document.body, state.config);
+              applyInputMasks(Boolean(state.config.inputs));
+              applyMediaMasks(Boolean(state.config.media));
             }
             if (state.siteRemember && state.siteSelectors.length > 0) {
               applyStoredSiteSelectors(state.siteSelectors);
@@ -726,7 +851,6 @@
           }
 
           if (!newCfg.streamMode) {
-            // Stream Mode was explicitly turned OFF -> clear auto-masks across all open tabs
             if (oldCfg.streamMode) {
               state.config = { ...newCfg, enabled: false };
               stopObserver();
@@ -734,7 +858,6 @@
               recomputeCounts();
               return;
             }
-            // Manual mode active on this tab: keep styling synced
             if (state.config.enabled) {
               await applyConfig({ ...newCfg, enabled: true });
             } else {
@@ -746,7 +869,6 @@
             return;
           }
 
-          // Stream Mode is ON and this domain is not paused -> apply live across all open tabs
           if (wasPaused && state.siteRemember && state.siteSelectors.length > 0) {
             applyStoredSiteSelectors(state.siteSelectors);
           }
@@ -758,7 +880,6 @@
     });
   }
 
-  // SPA navigation listeners (React/Next.js/Vue history transitions)
   window.addEventListener('popstate', () => {
     state.lastHref = window.location.href;
     scheduleDynamicRescan();
@@ -767,6 +888,30 @@
     state.lastHref = window.location.href;
     scheduleDynamicRescan();
   });
+
+  // Live masking while typing into inputs when "Поля ввода" is enabled
+  document.addEventListener(
+    'input',
+    (event) => {
+      if (!state.config.enabled || !state.config.inputs) {
+        return;
+      }
+      const target = event.target;
+      if (!target || target.nodeType !== Node.ELEMENT_NODE) {
+        return;
+      }
+      if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') {
+        return;
+      }
+      if (isMaskableInputElement(target)) {
+        target.classList.add('ym-mask-input');
+      } else {
+        target.classList.remove('ym-mask-input');
+      }
+      recomputeCounts();
+    },
+    true
+  );
 
   /* ========================================================================
    * Manual Element Hide / Undo (Ctrl+Z) / Context Menu / Pipette Mode
@@ -1019,9 +1164,12 @@
       ...state.config,
       streamMode: false,
       enabled: false,
-      secrets: false,
-      pii: false,
       finance: false,
+      contacts: false,
+      cards: false,
+      secrets: false,
+      inputs: false,
+      media: false,
       customWords: [],
     };
     return getPublicState();
